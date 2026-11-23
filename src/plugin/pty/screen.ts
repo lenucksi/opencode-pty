@@ -144,6 +144,8 @@ export interface ScreenSnapshot {
   alternate: boolean
   /** Lines retained above the visible screen. */
   scrollback: number
+  /** How many of `lines` are history rows before the visible screen. */
+  historyRows?: number
   /** Runs that differ from the default foreground, background or style. */
   spans: ColorSpan[]
   /**
@@ -165,6 +167,10 @@ export interface ScreenSnapshot {
    */
   replayedChars: number
   totalChars: number
+  /** True when the replay could not cover the whole session (no usable I-frame). */
+  partial?: boolean
+  /** Characters no longer retained when `partial` is set. */
+  truncatedChars?: number
 }
 
 /**

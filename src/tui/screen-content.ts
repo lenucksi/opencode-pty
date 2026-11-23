@@ -37,6 +37,14 @@ export interface ScreenContent {
    * independently would drift the moment one of them was trimmed alone.
    */
   runs: StyledRun[][]
+  /**
+   * The server could not reconstruct the whole screen (no usable I-frame and the
+   * raw bytes were already truncated). The rows are still shown, but the reader
+   * has to be told that the picture may be missing parts.
+   */
+  partial?: boolean
+  /** Characters the server no longer had when it rendered the screen. */
+  truncatedChars?: number
 }
 
 /** A screen made of plain lines and nothing else - messages, and test fixtures. */
@@ -79,7 +87,19 @@ export function decodeScreen(raw: unknown): ScreenContent {
   }
   let end = lines.length
   while (end > 0 && blank(end - 1)) end -= 1
-  return { text: lines.slice(0, end).join('\n'), runs: runs.slice(0, end) }
+  const body: Record<string, unknown> =
+    raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {}
+  const truncated = 'truncatedChars' in body ? body.truncatedChars : undefined
+  return {
+    text: lines.slice(0, end).join('\n'),
+    runs: runs.slice(0, end),
+    ...(body.partial === true ? { partial: true } : {}),
+    ...(typeof truncated === 'number' && Number.isFinite(truncated)
+      ? { truncatedChars: truncated }
+      : {}),
+  }
 }
 
 /**

@@ -8,6 +8,7 @@ import {
   MIN_TERMINAL_ROWS,
 } from '../constants.ts'
 import { RingBuffer } from './buffer.ts'
+import { noteStream } from './screen-checkpoint.ts'
 import type { PTYSession, PTYSessionInfo, SpawnOptions } from './types.ts'
 
 const SESSION_ID_BYTE_LENGTH = 4
@@ -208,6 +209,13 @@ export class SessionLifecycleManager {
     session.process?.onData((data: string) => {
       const offset = session.buffer.append(data)
       onData(session, data, offset)
+      // Refresh the screen I-frame outside the write path: a fullscreen TUI that
+      // paints once and then only diffs is unrenderable once the bytes are cut.
+      noteStream(session.id, session.buffer, {
+        cols: session.cols,
+        rows: session.rows,
+        scrollback: 2000,
+      })
     })
 
     session.process?.onExit(({ exitCode, signal }) => {

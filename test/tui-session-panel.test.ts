@@ -789,6 +789,25 @@ describe('sessionPanelView', () => {
     expect(text).toContain('screen 3 rows')
   })
 
+  // A screen rebuilt from a truncated buffer is a reconstruction. The footer is
+  // where the panel already answers "is this stale?", so the warning belongs there.
+  test('names an incomplete screen in the footer', async () => {
+    const state = initialSessionPanelState()
+    noteSessionPanelList(state, [session({ id: 'pty_9', cols: 120, rows: 40, lineCount: 812 })], ME)
+    noteSessionSelected(state, 'pty_9')
+    const screen = screenContent('one\ntwo')
+    screen.partial = true
+    screen.truncatedChars = 812345
+    noteSessionScreen(state, screen, 1)
+    const text = await frame(() =>
+      sessionPanelView(
+        view({ state, live: () => [session({ id: 'pty_9', cols: 120, rows: 40, lineCount: 812 })] })
+      )
+    )
+    expect(text).toContain('incomplete screen')
+    expect(text).toContain('812345 chars missing')
+  })
+
   // Nothing selected means nothing to report; a footer full of placeholders would be noise.
   test('the footer is empty while nothing is selected', async () => {
     const text = await frame(() => sessionPanelView(view()))
