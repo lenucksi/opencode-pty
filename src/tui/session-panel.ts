@@ -219,6 +219,13 @@ function statusBar(view: SessionPanelView, chosen: () => PanelSession | null): u
       return [
         `${picked.id}  ${picked.status ?? '?'}${size}`,
         `lines ${picked.lineCount ?? '?'}  screen ${rows} rows`,
+        // A partial screen is a reconstruction from a truncated buffer: say so
+        // where the counters are, rather than letting fragments look like a frame.
+        ...(view.state.screen.partial === true
+          ? [
+              `incomplete screen${view.state.screen.truncatedChars === undefined ? '' : ` (${view.state.screen.truncatedChars} chars missing)`}`,
+            ]
+          : []),
       ].join('  ·  ')
     },
   })

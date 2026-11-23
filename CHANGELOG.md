@@ -38,6 +38,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A long-running fullscreen TUI is still renderable after its first megabyte is gone.**
+  `pty_screen` and the TUI panel rebuilt the screen by replaying retained VT bytes; a
+  program that paints its frame once and then only changed cells (an OpenTUI app, htop)
+  ended up as sparse fragments on a blank background because the ring buffer had dropped
+  that first frame. The daemon now keeps a small ANSI **I-frame** per live session,
+  refreshed every 200 kB while the delta is still retained. A screen request replays
+  `I-frame + bytes since it`, then restores scrollback, alternate-screen state and cursor.
+  No emulator is kept per session. When no I-frame is usable the response now says
+  `partial: true` with `truncatedChars`, and the TUI footer names it instead of showing
+  fragments as if they were a complete screen. Three new tests cover the reconstruction,
+  the state round-trip and the real manager path across a 1 MB stream.
 - **A connecting client no longer declares running sessions lost.** `load_persisted_sessions`
   called `markStaleAsLost()` on the daemon's live store, and the plugin asks for it at
   **every** setup — once per opencode server restart, once per project. A second client

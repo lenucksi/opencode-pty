@@ -16,6 +16,12 @@ import {
 } from './output-manager.ts'
 import { PROTOCOL_VERSION } from '../../daemon/protocol.ts'
 import { exitNoticeData } from './exit-notice.ts'
+import {
+  checkpointInput,
+  completeScreenFromCheckpoint,
+  type CheckpointInput,
+  forgetCheckpoint,
+} from './screen-checkpoint.ts'
 import { logPtyEvent } from './plugin-log.ts'
 import { type BoundedRawResult, buildBoundedRaw } from './read-budget.ts'
 import { ARCHIVE_REPLAY_WINDOW, renderScreen, type ScreenSnapshot } from './screen.ts'
@@ -123,6 +129,7 @@ export class PTYManager {
     this.lifecycleManager.clearAllSessions()
     this.sessionStore.clear()
     for (const id of removedIds) {
+      forgetCheckpoint(id)
       notifySessionRemoved(id)
     }
   }
@@ -341,30 +348,44 @@ export class PTYManager {
   ): Promise<ScreenSnapshot | null> {
     const info = await this.get(id)
     if (info === null) return null
-    const live = withSession(
-      this.lifecycleManager,
-      id,
-      (session) => session.buffer.sliceSince(0).raw,
-      null
-    )
-    // An archived session is bounded separately: its transcript has no ring buffer
-    // to cap it, and the screen is at the end.
-    const archive = live === null ? (this.sessionStore.readRaw(id) ?? '') : ''
-    const retained = live ?? archive
-    // The replay bound. The whole live ring buffer by default - a program that
-    // painted a row once and never touched it again must still be in the replay,
-    // or the screen is a reconstruction of what is still changing. A transcript has
-    // no ring buffer, so it is bounded by a named window. A caller that asks for
-    // less gets exactly that, and the result says how much of the session it
-    // covered.
-    const bound = options.chars ?? (live === null ? ARCHIVE_REPLAY_WINDOW : retained.length)
-    return renderScreen(
-      retained,
-      options.cols ?? info.cols,
-      options.rows ?? info.rows,
-      bound,
-      options.scrollback ?? 0
-    )
+    const cols = options.cols ?? info.cols
+    const rows = options.rows ?? info.rows
+    const scrollback = options.scrollback ?? 0
+    const buffer = withSession(this.lifecycleManager, id, (session) => session.buffer, null)
+    let input: CheckpointInput
+    if (buffer === null) {
+      // An archived session has no ring buffer and no live I-frame: bounded replay.
+      const transcript = this.sessionStore.readRaw(id) ?? ''
+      input = {
+        raw: transcript,
+        bound: options.chars ?? ARCHIVE_REPLAY_WINDOW,
+        checkpointUsed: false,
+        partial: false,
+        truncatedChars: 0,
+      }
+    } else if (options.chars !== undefined) {
+      // A caller that names a smaller replay window gets exactly that; an I-frame
+      // would be cut off by the bound and could not be trusted.
+      input = {
+        raw: buffer.sliceSince(0).raw,
+        bound: options.chars,
+        checkpointUsed: false,
+        partial: buffer.bufferStart > 0,
+        truncatedChars: buffer.bufferStart,
+      }
+    } else {
+      input = checkpointInput(id, buffer, { cols, rows, scrollback })
+    }
+    const snapshot = await renderScreen(input.raw, cols, rows, input.bound, scrollback)
+    const complete =
+      input.checkpoint === undefined
+        ? snapshot
+        : completeScreenFromCheckpoint(snapshot, input.checkpoint, scrollback)
+    return {
+      ...complete,
+      partial: input.partial,
+      truncatedChars: input.truncatedChars,
+    }
   }
 
   getRawBuffer(
@@ -439,6 +460,7 @@ export class PTYManager {
       return removedArchive
     }
     if (cleanup) {
+      forgetCheckpoint(id)
       this.sessionStore.remove(id)
       notifySessionRemoved(id)
     }
@@ -519,6 +541,7 @@ export class PTYManager {
       .map((session) => session.id)
     this.lifecycleManager.cleanupBySession(parentSessionId)
     for (const id of removedIds) {
+      forgetCheckpoint(id)
       notifySessionRemoved(id)
     }
     for (const entry of this.sessionStore.list()) {

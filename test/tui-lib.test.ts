@@ -266,6 +266,20 @@ describe('decodeScreen', () => {
   // scrollbar before the screen was full - measured. The consumer trims after.
   const text = (raw: unknown): string => decodeScreen(raw).text
 
+  it("carries the server's partial-screen disclosure to the consumer", () => {
+    const screen = decodeScreen({
+      id: 'pty_1',
+      cols: 40,
+      rows: 3,
+      lines: ['top', 'second'],
+      partial: true,
+      truncatedChars: 812345,
+    })
+    expect(screen.partial).toBe(true)
+    expect(screen.truncatedChars).toBe(812345)
+    expect(decodeScreen({ lines: ['x'] }).partial).toBeUndefined()
+  })
+
   it('joins the screen rows into displayable text, trailing blanks dropped', () => {
     expect(text({ id: 'pty_1', cols: 40, rows: 3, lines: ['top', 'second'] })).toBe('top\nsecond')
   })
