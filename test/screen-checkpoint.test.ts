@@ -17,6 +17,7 @@ import {
   checkpointInput,
   completeScreenFromCheckpoint,
   makeCheckpoint,
+  noteStream,
 } from '../src/plugin/pty/screen-checkpoint.ts'
 import { renderScreen } from '../src/plugin/pty/screen.ts'
 
@@ -135,5 +136,19 @@ describe('screen checkpoint (I-frame)', () => {
     const done = completeScreenFromCheckpoint(replayed, checkpoint, 2000)
     expect(done.lines.join('\n')).toContain('history-0')
     expect(done.historyRows).toBeGreaterThan(0)
+  })
+})
+
+describe('first checkpoint under a large burst', () => {
+  it('is built even when the triggering append already crossed the cap', async () => {
+    const buffer = new RingBuffer(20_000)
+    buffer.append('\x1b[2J\x1b[HHEADER-BURST\r\n')
+    // One huge chunk: the first time noteStream sees it, the head is already gone.
+    buffer.append('x'.repeat(30_000))
+    expect(buffer.bufferStart).toBeGreaterThan(0)
+
+    await noteStream('pty_burst', buffer, { cols: COLS, rows: ROWS, scrollback: 2000 })
+    const input = checkpointInput('pty_burst', buffer, { cols: COLS, rows: ROWS, scrollback: 2000 })
+    expect(input.checkpointUsed).toBe(true)
   })
 })

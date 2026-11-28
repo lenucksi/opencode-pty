@@ -37,6 +37,8 @@ export interface ScreenCheckpoint {
 export interface CheckpointInput {
   /** Bytes to feed the emulator: the I-frame, then everything written after it. */
   raw: string
+  /** Absolute offset one past the last byte in `raw`. */
+  endOffset: number
   /** Replay bound; the default "whole buffer" would cut off the I-frame. */
   bound: number
   checkpointUsed: boolean
@@ -124,25 +126,30 @@ export function checkpointInput(
 ): CheckpointInput {
   const checkpoint = checkpoints.get(id)
   const start = buffer.bufferStart
+  // A frame whose bytes have partly fallen out of the window is STILL the best
+  // reconstruction available: report it as partial, but do not throw it away.
   if (
     checkpoint !== undefined &&
-    checkpoint.offset >= start &&
     checkpoint.cols === options.cols &&
     checkpoint.rows === options.rows
   ) {
     const raw = checkpoint.ansi + buffer.sliceSince(checkpoint.offset).raw
     return {
       raw,
+      endOffset: checkpoint.offset + (raw.length - checkpoint.ansi.length),
       bound: raw.length,
       checkpointUsed: true,
-      partial: false,
-      truncatedChars: 0,
+      // The frame can predate the retained window: its delta is then incomplete,
+      // but the frame itself is still the best reconstruction available.
+      partial: checkpoint.offset < start,
+      truncatedChars: Math.max(0, start - checkpoint.offset),
       checkpoint,
     }
   }
   const raw = buffer.sliceSince(0).raw
   return {
     raw,
+    endOffset: buffer.bufferEnd,
     bound: raw.length,
     checkpointUsed: false,
     partial: start > 0,
@@ -185,24 +192,27 @@ const CHECKPOINT_TRIGGER = 700_000
 const CHECKPOINT_STEP = 200_000
 const building = new Set<string>()
 
-export function noteStream(
+export async function noteStream(
   id: string,
   buffer: RingBuffer,
   geometry: { cols: number; rows: number; scrollback: number }
-): void {
+): Promise<void> {
   if (building.has(id)) return
   const current = checkpoints.get(id)
   const since = current === undefined ? 0 : buffer.bufferEnd - current.offset
+  // The first frame must also be built the moment truncation starts: a single
+  // large write can push `bufferStart` past zero before any size trigger fires.
   const due =
-    current === undefined ? buffer.charLength >= CHECKPOINT_TRIGGER : since >= CHECKPOINT_STEP
+    current === undefined
+      ? buffer.charLength >= CHECKPOINT_TRIGGER || buffer.bufferStart > 0
+      : since >= CHECKPOINT_STEP
   if (!due) return
 
   building.add(id)
-  // Never await the emulator in the PTY data callback: a ~21 MB render belongs
-  // outside the write path, and a failed checkpoint only degrades to `partial`.
-  void (async () => {
+  try {
+    // Freeze the input synchronously, before the async emulator work: the frame
+    // then belongs to exactly `input.endOffset`, whatever the writer does next.
     const input = checkpointInput(id, buffer, geometry)
-    if (input.partial && !input.checkpointUsed) return
     const snapshot = await renderScreen(
       input.raw,
       geometry.cols,
@@ -210,13 +220,12 @@ export function noteStream(
       input.bound,
       geometry.scrollback
     )
-    // The buffer may have moved on while the emulator was rendering; only store
-    // a frame whose delta is still retained.
-    if (buffer.bufferEnd - snapshot.replayedChars <= buffer.bufferStart) return
-    makeCheckpoint(snapshot, buffer.bufferEnd, id)
-  })()
-    .catch((error: unknown) => {
-      logPtyEvent('warn', `screen checkpoint failed for ${id}`, error)
-    })
-    .finally(() => building.delete(id))
+    // The frame is still valid even if further bytes fell out of the buffer
+    // while it rendered - `checkpointInput` reports that window as `partial`.
+    makeCheckpoint(snapshot, input.endOffset, id)
+  } catch (error) {
+    logPtyEvent('warn', `screen checkpoint failed for ${id}`, error)
+  } finally {
+    building.delete(id)
+  }
 }

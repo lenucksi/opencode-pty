@@ -50,3 +50,28 @@ describe('manager.screen with a truncated TUI session', () => {
     expect(snapshot.rows).toBe(24)
   })
 })
+
+describe('manager.screen with a burst-writing TUI', () => {
+  it('keeps the first frame when a megabyte arrives in one burst', async () => {
+    const session = manager.spawn({
+      command: 'bash',
+      args: [
+        '-lc',
+        "python3 -c \"import sys; sys.stdout.write('\\033[2J\\033[HHEADER-BURST\\r\\n' + ''.join('\\033[2;1H%080d' % i for i in range(20000)))\"",
+      ],
+      description: 'burst TUI past the ring buffer cap',
+      cols: 80,
+      rows: 24,
+    })
+    for (let i = 0; i < 200; i += 1) {
+      if (manager.getSession(session.id)?.status === 'exited') break
+      await Bun.sleep(50)
+    }
+    await Bun.sleep(400)
+
+    const snapshot = await manager.screen(session.id, { cols: 80, rows: 24, scrollback: 2000 })
+    expect(snapshot).not.toBeNull()
+    if (snapshot === null) return
+    expect(snapshot.lines.join('\n')).toContain('HEADER-BURST')
+  })
+})

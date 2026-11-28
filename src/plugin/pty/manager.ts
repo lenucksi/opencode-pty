@@ -358,6 +358,7 @@ export class PTYManager {
       const transcript = this.sessionStore.readRaw(id) ?? ''
       input = {
         raw: transcript,
+        endOffset: transcript.length,
         bound: options.chars ?? ARCHIVE_REPLAY_WINDOW,
         checkpointUsed: false,
         partial: false,
@@ -368,6 +369,7 @@ export class PTYManager {
       // would be cut off by the bound and could not be trusted.
       input = {
         raw: buffer.sliceSince(0).raw,
+        endOffset: buffer.bufferEnd,
         bound: options.chars,
         checkpointUsed: false,
         partial: buffer.bufferStart > 0,

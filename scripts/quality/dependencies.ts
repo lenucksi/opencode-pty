@@ -242,13 +242,6 @@ export function activeAuditExceptions(now: Date = new Date()): string[] {
  */
 export const TEMPORARY_FRESHNESS_PINS = [
   {
-    names: ['@opentui/core', '@opentui/solid'],
-    version: '0.8.4',
-    expires: '2026-12-15',
-    reason:
-      'Host opencode bundles 0.8.4 and @opencode/theme pins core to exactly 0.8.4; our jsx() calls resolve to the host copy at runtime. Lift when the host ships an opentui >= 0.9.x build.',
-  },
-  {
     names: ['solid-js'],
     version: '1.9.19',
     expires: '2026-12-15',

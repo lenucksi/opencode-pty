@@ -161,8 +161,8 @@ describe('the TUI dependencies', () => {
     // both, 0.5.14 shows the OLDEST lines and 0.6.6 the newest. The floor tracks the
     // devDependency, so the contract the typecheck proves is the one consumers get;
     // it is raised by the same commit that raises the pin, never ahead of it.
-    expect(manifest.peerDependencies['@opentui/solid']).toBe('>=0.8.4')
-    expect(manifest.peerDependencies['@opentui/core']).toBe('>=0.8.4')
+    expect(manifest.peerDependencies['@opentui/solid']).toBe('>=0.9.9')
+    expect(manifest.peerDependencies['@opentui/core']).toBe('>=0.9.9')
   })
 
   it('marks every one of them optional, so installing without a TUI still works', () => {
