@@ -38,6 +38,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Scrolling up in the TUI console no longer snaps back to the bottom.** A freshly
+  attached scrollbox still carries `stickyScroll: true` from its JSX pose, and
+  `isAtBottom()` treated an empty box (`scrollHeight == viewport.height`) as "at the
+  bottom" — so the next poll pulled the reader down. A box with no range now has no
+  pose to judge, `attach()` leaves it unpinned, and `arm()` remembers an intent made
+  before the panel mounted (`openWith` arms first) and applies it to the first canvas.
+  Tests cover the empty attach and the pre-mount arm; reverting the guard fails them.
 - **A long-running fullscreen TUI is still renderable after its first megabyte is gone.**
   `pty_screen` and the TUI panel rebuilt the screen by replaying retained VT bytes; a
   program that paints its frame once and then only changed cells (an OpenTUI app, htop)

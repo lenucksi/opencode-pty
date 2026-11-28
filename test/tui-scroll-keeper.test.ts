@@ -5,6 +5,7 @@ import {
   SCROLL_SLACK_ROWS,
   startScrollKeeper,
   settleSticky,
+  isAtBottom,
   type ScrollCanvas,
 } from '../src/tui/scroll-keeper.ts'
 
@@ -65,6 +66,36 @@ describe('settleSticky', () => {
     screen.scrollTop = 60 // the bottom, of a screen grown past the viewport
     settleSticky(screen)
     expect(screen.stickyScroll).toBe(true)
+  })
+})
+
+describe('a freshly attached console', () => {
+  // The reported symptom: a scroll-up followed by a poll that re-created the
+  // scrollbox. The new widget arrives empty with `stickyScroll: true` from JSX;
+  // treating that as "at the bottom" pulls the reader down with the next screen.
+  test('does not pin while there is nothing to scroll', () => {
+    const empty = canvas({ stickyScroll: true, scrollTop: 0, scrollHeight: 20 })
+    expect(isAtBottom(empty)).toBe(false)
+    const keeper = startScrollKeeper()
+    keeper.attach(empty)
+    expect(empty.stickyScroll).toBe(false)
+    // The next poll's content grows the range; a NEW canvas with the same
+    // empty pose also must not arm a follow that drags the reader down.
+    const grown = canvas({ stickyScroll: false, scrollTop: 0, scrollHeight: 60 })
+    keeper.attach(grown)
+    settleSticky(grown)
+    expect(grown.stickyScroll).toBe(false)
+    keeper.stop()
+  })
+
+  test('an arm before the panel mounts pins the canvas that arrives later', () => {
+    const keeper = startScrollKeeper()
+    keeper.arm() // openWith does this before context.ui.panel.open()
+    const fresh = canvas({ stickyScroll: false, scrollHeight: 60, scrollTop: 0 })
+    keeper.attach(fresh)
+    expect(fresh.stickyScroll).toBe(true)
+    expect(fresh.scrollTop).toBe(40)
+    keeper.stop()
   })
 })
 

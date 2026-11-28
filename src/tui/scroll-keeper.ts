@@ -46,12 +46,27 @@ export const SCROLL_SLACK_ROWS = 2
  * Applied, not returned, because the caller's whole job is to hold the CANVAS's
  * current pose; the boolean outcome is observable through the canvas itself.
  */
-/** Whether the reader is resting at the bottom of the canvas, slack included. */
+/** Whether the canvas has any range to scroll at all. */
+function hasRange(canvas: ScrollCanvas): boolean {
+  return canvas.scrollHeight > canvas.viewport.height
+}
+
+/**
+ * Whether the reader is resting at the bottom of the canvas, slack included.
+ *
+ * A scrollbox with no range has NO position to judge: treating `0 >= 0 - slack` as
+ * "at the bottom" is what re-pinned a freshly attached, still-empty console and
+ * dragged the reader down as soon as the poll's screen arrived.
+ */
 export function isAtBottom(canvas: ScrollCanvas, slack: number = SCROLL_SLACK_ROWS): boolean {
+  if (!hasRange(canvas)) return false
   return canvas.scrollTop >= canvas.scrollHeight - canvas.viewport.height - slack
 }
 
 export function settleSticky(canvas: ScrollCanvas, slack: number = SCROLL_SLACK_ROWS): void {
+  // No range yet: leave whatever pose the canvas has. `attach` handles the fresh
+  // widget explicitly; a tick must not flip it on the way there.
+  if (!hasRange(canvas)) return
   const want = isAtBottom(canvas, slack)
   if (canvas.stickyScroll !== want) canvas.stickyScroll = want
 }
@@ -100,6 +115,13 @@ export interface ScrollKeeperObserver {
 
 export function startScrollKeeper(observe: ScrollKeeperObserver = {}): ScrollKeeper {
   let canvas: ScrollCanvas | undefined
+  // `openWith` arms BEFORE the panel is mounted, so there is no canvas yet. Remember
+  // the intent and apply it to the first one instead of losing it.
+  let pendingArm = false
+  const pin = (current: ScrollCanvas): void => {
+    current.stickyScroll = true
+    current.scrollTop = Math.max(0, current.scrollHeight - current.viewport.height)
+  }
   const tick = (): void => {
     if (canvas === undefined) return
     observe.onTick?.({
@@ -120,21 +142,28 @@ export function startScrollKeeper(observe: ScrollKeeperObserver = {}): ScrollKee
       canvas = next
       observe.onAttach?.()
       observe.onWidth?.(next.viewport.width)
-      // The same renderable arrives on every claim render, so attach arrives while the
-      // reader may be mid-scroll on the PREVIOUS screen: their position rules, and
-      // attach does not move it - it only applies the position's rule. A canvas that is
-      // already destroyed receives no write at all.
-      if (!next.isDestroyed) settleSticky(next)
+      if (next.isDestroyed) return
+      if (pendingArm) {
+        // A selection that was armed before the panel existed starts at its bottom.
+        pendingArm = false
+        pin(next)
+        return
+      }
+      // A re-attach while the reader is mid-scroll must not pin them: the fresh
+      // widget still has its JSX default of `stickyScroll: true`, which would pull
+      // it to the bottom with the first screen that arrives. With no range there
+      // is no pose to judge, so default to NOT following.
+      if (!hasRange(next)) next.stickyScroll = false
+      else settleSticky(next)
     },
     arm: () => {
       // The reader has not read the fresh session: its bottom is where a screen starts.
-      // So arm moves the viewport to the bottom and pins, rather than letting a stale
-      // scrollTop outvote the fresh view.
       const current = canvas
-      if (current === undefined || current.isDestroyed) return
-      current.stickyScroll = true
-      current.scrollTop = Math.max(0, current.scrollHeight - current.viewport.height)
-      settleSticky(current)
+      if (current === undefined || current.isDestroyed) {
+        pendingArm = true
+        return
+      }
+      pin(current)
     },
     stop: () => clearInterval(timer),
   }
