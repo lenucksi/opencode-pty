@@ -48,14 +48,53 @@ describe('V2SessionNotifier', () => {
 
     await notifier.sendExitNotification(createSession(), 3)
 
-    const input = prompt.mock.calls[0]?.[0] as { sessionID: string; id: string; text: string }
+    const input = prompt.mock.calls[0]?.[0] as {
+      sessionID: string
+      id: string
+      text: string
+      delivery: string
+      resume: boolean
+    }
     expect(input.sessionID).toBe('parent-session')
     // Hosts validate prompt ids against the message-id brand (`msg_`).
     expect(input.id).toBe('msg_pty_pty_test_exited')
+    // Without steer+resume the host leaves the prompt in the inbox as
+    // `stranded` when the parent turn ends, and the model never sees it.
+    expect(input.delivery).toBe('steer')
+    expect(input.resume).toBe(true)
     expect(input.text).toContain('<pty_exited id=')
     expect(input.text).toContain('Exit Code: 3')
     expect(input.text).toContain('ok=38')
     expect(entries.some((entry) => entry.includes('delivered'))).toBe(true)
+  })
+
+  it('waits for the parent session to be idle before enqueuing the notice', async () => {
+    const order: string[] = []
+    const wait = mock(async (_input: unknown) => {
+      order.push('wait')
+    })
+    const prompt = mock(async (_input: unknown) => {
+      order.push('prompt')
+    })
+    const { log } = captureLogger()
+    const notifier = new V2SessionNotifier({ prompt, wait } as unknown as V2SessionPrompt, log)
+
+    await notifier.sendExitNotification(createSession(), 0)
+
+    expect(wait).toHaveBeenCalledWith({ sessionID: 'parent-session' })
+    expect(order).toEqual(['wait', 'prompt'])
+  })
+
+  it('delivers anyway when waiting for idle times out', async () => {
+    const wait = mock(async (_input: unknown) => new Promise<void>(() => {}))
+    const prompt = mock(async (_input: unknown) => {})
+    const { log, entries } = captureLogger()
+    const notifier = new V2SessionNotifier({ prompt, wait } as unknown as V2SessionPrompt, log, 10)
+
+    await notifier.sendExitNotification(createSession(), 0)
+
+    expect(prompt).toHaveBeenCalledTimes(1)
+    expect(entries.some((entry) => entry.includes('idle wait timed out'))).toBe(true)
   })
 
   it('retries without a message id when the host rejects the id format', async () => {

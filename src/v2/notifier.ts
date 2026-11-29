@@ -7,12 +7,18 @@ import type { PTYSession } from '../plugin/pty/types.ts'
 /**
  * The subset of opencode v2's plugin `session` domain we use to wake a session.
  *
- * The full domain (`Plugin.Context["session"]`) also exposes `get`,
- * `switchModel`, `wait`, `context` and more; keeping the notifier bound to
- * `prompt` only makes it easy to construct in tests and resilient to hosts
- * that only expose part of the surface.
+ * `wait` is the other half of a reliable delivery. A notice sent while the
+ * parent session is still running lands in the host's inbox *before* the last
+ * idle marker; when the turn ends the host marks the item `stranded` and the
+ * model never sees it. Waiting for idle first puts the prompt after that
+ * marker, so `delivery: 'steer'` + `resume` actually starts a new turn.
+ *
+ * Kept optional so a host that only exposes `prompt` still gets the notice -
+ * late and possibly stranded, which is the old behaviour rather than no
+ * notification at all.
  */
-export type V2SessionPrompt = Pick<Plugin.Context['session'], 'prompt'>
+export type V2SessionPrompt = Pick<Plugin.Context['session'], 'prompt'> &
+  Partial<Pick<Plugin.Context['session'], 'wait'>>
 
 function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   return typeof (value as { then?: unknown } | null)?.then === 'function'
@@ -25,16 +31,29 @@ function describe(value: unknown): string {
 }
 
 /**
+ * How long to let a running turn finish before delivering anyway.
+ *
+ * `wait()` resolves when the session is idle. A bound is needed because a turn
+ * can be stalled (a permission prompt, a long tool call, a dead agent): a
+ * notification must not hang forever behind one. Delivering after the timeout
+ * can still strand the item, but a late notice beats no notice at all.
+ */
+const IDLE_WAIT_TIMEOUT_MS = 30_000
+
+/**
  * Wakes sessions through opencode v2's plugin context.
  *
  * A notice is admitted as a user prompt with a deterministic message id
- * (`pty_<id>_<kind>`), so `admission.reconcile` makes repeated deliveries
+ * (`msg_pty_<id>_<kind>`), so `admission.reconcile` makes repeated deliveries
  * idempotent (e.g. when a kill races the process exit, or when a restart is
- * announced twice). Default delivery (`steer`) plus `execution.wake` starts a
- * new agent turn, and opencode resolves the run with the session's *current*
- * model — so the user's model selection is preserved without the explicit model
- * lookup the V1 notifier needs (`session/runner/model.ts` has no `agent.model`
- * fallback like the V1 `setAgentModel` chain did).
+ * announced twice). Delivery is explicit: `steer` puts the notice into the
+ * running turn, `resume` starts a new turn when the session is idle, and
+ * `wait()` first lets a running turn end so the prompt lands after its last
+ * idle marker rather than stranded in the inbox. opencode resolves the run
+ * with the session's *current* model — so the user's model selection is
+ * preserved without the explicit model lookup the V1 notifier needs
+ * (`session/runner/model.ts` has no `agent.model` fallback like the V1
+ * `setAgentModel` chain did).
  *
  * Every outcome is logged (see `plugin-log.ts`): a wake-up that never arrives
  * must not be indistinguishable from "the model decided not to respond". A host
@@ -44,7 +63,9 @@ function describe(value: unknown): string {
 export class V2SessionNotifier implements SessionNotifier {
   constructor(
     private readonly session: V2SessionPrompt,
-    private readonly log: PtyLogger = logPtyEvent
+    private readonly log: PtyLogger = logPtyEvent,
+    /** Injectable for tests; the production value is 30 s. */
+    private readonly idleWaitTimeoutMs: number = IDLE_WAIT_TIMEOUT_MS
   ) {}
 
   /** Compatibility for an in-process caller that still holds a live session. */
@@ -68,6 +89,38 @@ export class V2SessionNotifier implements SessionNotifier {
     )
   }
 
+  /**
+   * Let a running turn finish before the prompt is enqueued.
+   *
+   * Without this, an exit that races the tail of a turn leaves the notice in
+   * the inbox marked `stranded` (created before the last idle marker), which
+   * is exactly the grey "typed but never reached the model" line in the TUI.
+   * A host without `wait`, a rejection or a timeout is not fatal: deliver
+   * anyway, which restores the old best-effort behaviour.
+   */
+  private async waitForIdle(sessionID: string): Promise<void> {
+    const wait = this.session.wait
+    if (typeof wait !== 'function') return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        wait({ sessionID }),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('idle wait timed out')), this.idleWaitTimeoutMs)
+        }),
+      ])
+    } catch (error) {
+      this.log(
+        'warn',
+        `did not reach idle before delivering a notification for ${sessionID}: ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      )
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
+    }
+  }
+
   async sendNotice(target: SessionNoticeTarget, text: string, kind: string): Promise<void> {
     if (!target.parentSessionId) {
       this.log('warn', `cannot notify: session ${target.id} has no parent session`)
@@ -79,11 +132,19 @@ export class V2SessionNotifier implements SessionNotifier {
     // error and the wake-up silently never happens.
     const messageId = `msg_pty_${target.id}_${kind}`
 
+    // A prompt sent while the parent is still running lands in the inbox
+    // BEFORE the last idle marker. The host then marks it `stranded` when the
+    // turn ends and the model never sees it. Waiting for idle first puts the
+    // prompt after that marker, so the host's wake starts a new turn.
+    await this.waitForIdle(target.parentSessionId)
+
     try {
       const result: unknown = this.session.prompt({
         sessionID: target.parentSessionId,
         id: messageId,
         text,
+        delivery: 'steer',
+        resume: true,
       })
 
       if (!isPromiseLike(result)) {
@@ -113,7 +174,12 @@ export class V2SessionNotifier implements SessionNotifier {
         )
 
         try {
-          const retry: unknown = this.session.prompt({ sessionID: target.parentSessionId, text })
+          const retry: unknown = this.session.prompt({
+            sessionID: target.parentSessionId,
+            text,
+            delivery: 'steer',
+            resume: true,
+          })
           if (!isPromiseLike(retry)) {
             this.log(
               'error',
