@@ -40,8 +40,11 @@
     "dist"
   ],
   "bin": {
+    "agentterm-admin": "dist/src/admin/entry.js",
+    "agentterm-admin-mcp": "dist/src/admin/mcp-entry.js",
     "agentterm-mcp": "dist/src/mcp/entry.js",
     "agentterm-web": "dist/src/web/entry.js",
+    "opencode-pty-admin": "dist/src/admin/entry.js",
     "opencode-pty-mcp": "dist/src/mcp/entry.js",
     "opencode-pty-web": "dist/src/web/entry.js"
   },

@@ -189,3 +189,52 @@ describe('V2 plugin setup resilience', () => {
     expect(health.status).toBe(200)
   })
 })
+
+describe('port conflict classification', () => {
+  function blocker(port: number, generation: string): ReturnType<typeof Bun.serve> {
+    return Bun.serve({
+      port,
+      hostname: '127.0.0.1',
+      fetch(request: Request): Response {
+        if (new URL(request.url).pathname !== '/health') return new Response('busy')
+        return Response.json({
+          status: 'healthy',
+          generation,
+          pid: 424242,
+          sessions: { total: 0, active: 0 },
+          websocket: { connections: 0 },
+        })
+      },
+    })
+  }
+
+  async function warningsFor(blockerGeneration: string, ownGeneration: string): Promise<string> {
+    const port = await findFreePort()
+    const occupied = blocker(port, blockerGeneration)
+    const warnings: unknown[] = []
+    const originalWarn = console.warn
+    console.warn = (...args: unknown[]) => warnings.push(args)
+    try {
+      await using server = await PTYServer.createServer({
+        port,
+        hostname: '127.0.0.1',
+        generation: ownGeneration,
+      })
+      expect(Number(server.server.url.port)).not.toBe(port)
+    } finally {
+      console.warn = originalWarn
+      occupied.stop(true)
+    }
+    return warnings.map((args) => String(args)).join('\n')
+  }
+
+  it('names a stale server of this generation instead of calling it foreign', async () => {
+    const warnings = await warningsFor('gen-shared', 'gen-shared')
+    expect(warnings).toContain('stale server from this daemon generation (generation gen-shared')
+  })
+
+  it('names a different generation as another instance', async () => {
+    const warnings = await warningsFor('gen-other', 'gen-shared')
+    expect(warnings).toContain('another instance (generation gen-other')
+  })
+})

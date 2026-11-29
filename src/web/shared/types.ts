@@ -145,6 +145,9 @@ export interface WSMessageServerError extends WSMessageServer {
 interface HealthResponse {
   status: 'healthy'
   timestamp: string
+  /** The daemon generation behind this server; shared with every instance of it. */
+  generation: string
+  pid: number
   uptime: number
   sessions: { total: number; active: number }
   websocket: { connections: number }

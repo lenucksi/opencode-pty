@@ -51,6 +51,12 @@ export interface OriginRecord {
   directory?: string
   worktree?: string
   startedAt: number
+  /**
+   * The daemon generation behind this server. Recorded so `doctor` can tell a
+   * stale server from this boot apart from a live instance of another one.
+   * Older records omit it; readers must tolerate that.
+   */
+  generation?: string
 }
 
 /** A stable, filename-safe key for a project path. */
@@ -82,6 +88,7 @@ export function writeOrigin(input: {
   worktree?: unknown
   hostname: string
   port: number
+  generation?: unknown
 }): string | null {
   try {
     // Accept only strings: the host's `worktree` is a domain object on the V2
@@ -99,6 +106,7 @@ export function writeOrigin(input: {
       ...(directory ? { directory } : {}),
       ...(worktree ? { worktree } : {}),
       startedAt: Date.now(),
+      ...(typeof input.generation === 'string' ? { generation: input.generation } : {}),
     }
     mkdirSync(runtimeDir(), { recursive: true, mode: 0o700 })
     // Temp + rename: a reader either sees the whole record or does not see it.

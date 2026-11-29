@@ -4,6 +4,7 @@ import { removeOrigin, writeOrigin } from '../../shared/runtime.ts'
 import { routes } from '../shared/routes.ts'
 import { CallbackManager } from './callback-manager.ts'
 import { handleHealth } from './handlers/health.ts'
+import { getPtyManager } from '../../plugin/pty/manager.ts'
 import { getParentSessions } from './handlers/parent-sessions.ts'
 import { handleServerInfo } from './handlers/server-info.ts'
 import { getSessionScreen } from './handlers/session-screen.ts'
@@ -38,6 +39,8 @@ export interface ServerOptions {
   /** The project this server belongs to, published so a TUI can find it. */
   directory?: string
   worktree?: string
+  /** The daemon generation this server's manager belongs to. */
+  generation?: string
 }
 
 export const MAX_PORT_FALLBACK_ATTEMPTS = 10
@@ -101,7 +104,7 @@ export function isEaddrinuse(error: unknown): boolean {
  * NOT reused: the PTY manager is in-process per plugin instance, so adopting
  * a foreign server would show a foreign session list.
  */
-async function probeExistingServer(port: number): Promise<void> {
+async function probeExistingServer(port: number, ownGeneration: string | undefined): Promise<void> {
   try {
     const response = await fetch(`http://127.0.0.1:${port}${routes.health.path}`, {
       signal: AbortSignal.timeout(500),
@@ -111,8 +114,20 @@ async function probeExistingServer(port: number): Promise<void> {
     }
     const body = (await response.json()) as Record<string, unknown>
     if (body.status === 'healthy' && body.sessions !== undefined && body.websocket !== undefined) {
+      const generation = typeof body.generation === 'string' ? body.generation : undefined
+      const pid = typeof body.pid === 'number' ? body.pid : undefined
+      const same =
+        ownGeneration !== undefined && generation !== undefined && generation === ownGeneration
+      const detail = [
+        generation === undefined ? '' : `generation ${generation}`,
+        pid === undefined ? '' : `pid ${pid}`,
+      ]
+        .filter((part) => part !== '')
+        .join(', ')
       console.warn(
-        `[opencode-pty] an opencode-pty server already runs on port ${port} (likely another instance); binding the next free port.`
+        same
+          ? `[opencode-pty] a stale server from this daemon generation (${detail}) still holds port ${port}; binding the next free port. Run 'agentterm-admin doctor' for the full picture.`
+          : `[opencode-pty] another instance${detail === '' ? '' : ` (${detail})`} already runs on port ${port}; binding the next free port (a foreign server is never reused).`
       )
     }
   } catch {
@@ -149,6 +164,7 @@ export class PTYServer implements Disposable {
             worktree: options?.worktree,
             hostname,
             port,
+            generation: options?.generation,
           })
         : null
     this.stack.use({ [Symbol.dispose]: () => removeOrigin(this.originFile) })
@@ -160,15 +176,23 @@ export class PTYServer implements Disposable {
 
   public static async createServer(options?: ServerOptions): Promise<PTYServer> {
     const staticRoutes = await buildStaticRoutes()
+    let generation = options?.generation
+    if (generation === undefined) {
+      try {
+        generation = (await getPtyManager().describeServer()).generation
+      } catch {
+        // A server can be created before the daemon is up; no generation to publish.
+      }
+    }
 
     // Diagnostic only: probe for an existing opencode-pty server on an
     // explicit configured port before binding (see probeExistingServer).
     const port = resolveWebPort(options)
     if (port !== 0) {
-      await probeExistingServer(port)
+      await probeExistingServer(port, generation)
     }
 
-    return new PTYServer(staticRoutes, options)
+    return new PTYServer(staticRoutes, { ...options, generation })
   }
 
   private startWebServer(): Server<undefined> {

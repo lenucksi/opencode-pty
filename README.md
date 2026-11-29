@@ -104,6 +104,11 @@ also a binary of its own (`bunx -p @lenucksi/agentterm agentterm-web`) for a hum
   harnesses that are not OpenCode (Claude Code, Codex, anything that speaks MCP). It is
   not a Bash replacement: the eight `pty_*` tools are added next to whatever shell tool
   the harness already has.
+- **As an admin CLI** — `agentterm-admin list|inspect|stop|remove|restart|doctor` manages
+  the shared daemon and its sessions from outside OpenCode. `doctor` reports sockets,
+  pids, daemon generations and ports, and tells a foreign instance from a stale record.
+- **As an admin MCP server** — `agentterm-admin-mcp` exposes the same operations as
+  six tools, for a harness that manages the daemon itself.
 - **As a web terminal** — `agentterm-web` serves the same interface against the daemon,
   loopback by default.
 - **Search terms that find it** — `pty`, `terminal`, `tmux`, `mcp`, `mcp-server`,

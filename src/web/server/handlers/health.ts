@@ -4,7 +4,9 @@ import type { HealthResponse } from '../../shared/types.ts'
 import { JsonResponse } from './responses.ts'
 
 export async function handleHealth(server: Bun.Server<undefined>) {
-  const sessions: PTYSessionInfo[] = await getPtyManager().list()
+  const manager = getPtyManager()
+  const sessions: PTYSessionInfo[] = await manager.list()
+  const { generation } = await manager.describeServer()
   const activeSessions = sessions.filter((session) => session.status === 'running').length
   const totalSessions = sessions.length
 
@@ -14,6 +16,8 @@ export async function handleHealth(server: Bun.Server<undefined>) {
   const healthResponse: HealthResponse = {
     status: 'healthy',
     timestamp: new Date().toISOString(),
+    generation,
+    pid: process.pid,
     uptime: process.uptime(),
     sessions: {
       total: totalSessions,

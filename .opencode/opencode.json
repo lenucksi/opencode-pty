@@ -1,5 +1,4 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "instructions": ["README.md"],
-  "plugin": ["../index.ts"]
+  "instructions": ["README.md"]
 }
