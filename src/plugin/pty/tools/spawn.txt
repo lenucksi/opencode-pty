@@ -21,6 +21,11 @@ Output folded onto the wrong line is a geometry problem until proven otherwise.
 size at startup will not react to that - respawn with `cols`/`rows` instead.
 
 Then use `pty_write` (input), `pty_read` (output), `pty_wait` (block until it exits), `pty_list`, `pty_resize`, `pty_kill`.
+
+## Filtering output
+
+{{filtering}}
+
 {{completion}}
 
 {{skill}}

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'bun:test'
 import { FALLBACK_TERMINAL_COLS, FALLBACK_TERMINAL_ROWS } from '../src/plugin/constants.ts'
+import { describeForRoute } from '../src/plugin/pty/tools/description.ts'
+import {
+  OUTPUT_FILTERING_RULE,
+  OUTPUT_FILTERING_TABLE,
+} from '../src/plugin/pty/tools/output-filtering.ts'
 import KILL_DESCRIPTION from '../src/plugin/pty/tools/kill.txt'
+import READ_DESCRIPTION from '../src/plugin/pty/tools/read.txt'
+import SPAWN_DESCRIPTION from '../src/plugin/pty/tools/spawn.txt'
 import { ptyRead } from '../src/plugin/pty/tools/read.ts'
 import { ptyResize } from '../src/plugin/pty/tools/resize.ts'
 import { ptyScreen } from '../src/plugin/pty/tools/screen.ts'
@@ -137,6 +144,37 @@ describe('docs stay true to the implementation', () => {
     for (const text of [PTY_USAGE_SKILL.content, KILL_DESCRIPTION]) {
       expect(text).toMatch(/never/i)
       expect(text).not.toMatch(/may still want to inspect/i)
+    }
+  })
+
+  it('tells the model to filter with pty_read instead of head/tail in the shell', () => {
+    // Measured across the archived sessions: 52 heads, 46 tails, 74 greps and
+    // 114 redirections inside PTY commands. Each one cuts the shared buffer
+    // before the human watching the session can see the full output.
+    const spawn = describeForRoute(SPAWN_DESCRIPTION, 'opencode')
+    const read = describeForRoute(READ_DESCRIPTION, 'opencode')
+    for (const text of [spawn, read, PTY_USAGE_SKILL.content]) {
+      expect(text).toContain('head')
+      expect(text).toContain('tail')
+      expect(text).toContain('pty_read')
+      expect(text).toContain('shared channel')
+    }
+    expect(PTY_USAGE_SKILL.description).toMatch(/head|tail|filter/i)
+    expect(PTY_USAGE_SKILL.description).toContain('pty_read')
+  })
+
+  it('uses one shared shell-to-PTY table in both tool texts and the skill', () => {
+    // One source of truth: changing the mapping in one place must change all
+    // three readings of it, or the model gets contradictory advice.
+    for (const text of [
+      describeForRoute(SPAWN_DESCRIPTION, 'opencode'),
+      describeForRoute(SPAWN_DESCRIPTION, 'mcp'),
+      describeForRoute(READ_DESCRIPTION, 'opencode'),
+      describeForRoute(READ_DESCRIPTION, 'mcp'),
+      PTY_USAGE_SKILL.content,
+    ]) {
+      expect(text).toContain(OUTPUT_FILTERING_TABLE)
+      expect(text).toContain(OUTPUT_FILTERING_RULE)
     }
   })
 

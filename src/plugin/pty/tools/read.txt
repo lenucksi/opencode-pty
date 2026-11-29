@@ -3,6 +3,14 @@ Reads output from a running or completed PTY session.
 Use it to look at what a session printed - the buffer survives process exit, so
 reading a finished session is normal, not an error.
 
+This tool is the replacement for `head`, `tail`, `grep -E` and `sed -n` on a
+session's output. Filtering inside the original shell command cuts the shared
+buffer before the human can see the full output; filtering here leaves it intact.
+
+## Filtering output
+
+{{filtering}}
+
 Usage:
 - `id`: The PTY session ID (from `pty_spawn` or `pty_list`)
 - `offset`: 0-based line to start from (default: 0)

@@ -11,6 +11,8 @@
  * message that never comes.
  */
 
+import { OUTPUT_FILTERING_TEXT } from './output-filtering.ts'
+
 /** The routes that serve the tools. */
 export type ToolRoute = 'opencode' | 'mcp'
 
@@ -36,6 +38,7 @@ const ROUTE_TEXT: Record<ToolRoute, Record<string, string>> = {
    wait. If the message never arrives (notifications are unavailable on some
    hosts), do not wait indefinitely - use \\\`pty_wait\\\` instead.`,
     skill: 'See the `pty-usage` skill for the full guide.',
+    filtering: OUTPUT_FILTERING_TEXT,
     notifyEffect:
       'The exit is delivered as a `<pty_exited>` message in the conversation that started the session.',
   },
@@ -56,6 +59,7 @@ const ROUTE_TEXT: Record<ToolRoute, Record<string, string>> = {
 \\\`notifyOnExit\\\` has no effect on this route: there is no conversation to deliver
 the exit into. Wait for it instead of polling for it.`,
     skill: 'The `pty-usage` guide is available as an MCP prompt.',
+    filtering: OUTPUT_FILTERING_TEXT,
     notifyEffect:
       'The exit is NOT delivered as a message on this route: there is no conversation to deliver it into. Use `pty_wait` to hear about the exit.',
   },

@@ -1,4 +1,5 @@
 import { FALLBACK_TERMINAL_COLS, FALLBACK_TERMINAL_ROWS } from '../plugin/constants.ts'
+import { OUTPUT_FILTERING_TEXT } from '../plugin/pty/tools/output-filtering.ts'
 import { logPtyEvent, type PtyLogger } from '../plugin/pty/plugin-log.ts'
 import { describeForRoute } from '../plugin/pty/tools/description.ts'
 import {
@@ -21,7 +22,7 @@ import type { SkillDraft, SkillInfoV2 } from './types.ts'
 export const PTY_USAGE_SKILL: SkillInfoV2 = {
   name: 'pty-usage',
   description:
-    'Use when a command needs a TTY: interactive prompts, long-running or background processes, TUIs (vim/htop), watching live output, or when the exit status matters. Covers pty_spawn/pty_write/pty_sendkey/pty_read/pty_wait/pty_list/pty_resize/pty_screen/pty_kill.',
+    'Use when a command needs a TTY or its output must stay visible to the human: interactive prompts, long-running or background work, TUIs, watching live output, exit status, and reading or filtering captured output. Run commands unchanged and filter with pty_read - head/tail/grep in a shell cut the shared buffer before the human can see it.',
   slash: false,
   location: 'opencode-pty:pty-usage',
   content: `# Using the pty_* tools
@@ -41,6 +42,10 @@ Use \`pty_spawn\` when **any** of these is true:
 
 Use the built-in bash tool for short, non-interactive, finite commands whose
 entire output you want at once (e.g. \`ls\`, \`git status\`, a quick \`curl\`).
+
+## Keep output in the PTY buffer
+
+${OUTPUT_FILTERING_TEXT}
 
 ## Spawning
 
@@ -98,6 +103,8 @@ it wanted, not that the table is malformed.
 - \`pty_read({ id, offset, limit, pattern, ignoreCase, maxTokens, all })\`
   returns numbered lines from the buffer. \`pattern\` is a regex; when set,
   \`offset\`/\`limit\` apply to the matching lines. Default limit is 500 lines.
+  This is the replacement for \`head\`, \`tail\`, \`grep -E\` and \`sed -n\` on a
+  session's output - see \"Keep output in the PTY buffer\" above.
 - \`pty_list()\` shows every session with status, PID, line count and char
   count. A large char count with a small line count means the output is one very
   long line - typically a TUI repainting its screen as escape sequences, or
@@ -273,17 +280,17 @@ The plugin also serves a web UI for a **human** to watch the sessions.
 
 ## Quick reference
 
-| Need | Tool |
-| --- | --- |
-| Start a process | \`pty_spawn\` |
-| Send keystrokes/input | \`pty_write\` (text) or \`pty_sendkey\` (named keys: Enter, Tab, C-c, arrows) |
-| Look at output now | \`pty_read\` |
-| See what the screen looks like | \`pty_screen\` |
-| Block until it exits | \`pty_wait\` |
-| Wait until it stops printing (prompt back) | \`pty_wait\` with \`quietMs\` |
-| See all sessions | \`pty_list\` |
-| Change the terminal size | \`pty_resize\` |
-| Stop a process (keep logs) | \`pty_kill\` |
+| Need | Tool | Instead of |
+| --- | --- | --- |
+| Start a process | \`pty_spawn\` | \`cmd &\`, redirecting output to a log |
+| Send keystrokes/input | \`pty_write\` (text) or \`pty_sendkey\` (named keys: Enter, Tab, C-c, arrows) | piping input into a command |
+| Look at output now | \`pty_read\` | \`head\`, \`tail\`, \`grep\`, \`sed -n\` on the output |
+| See what the screen looks like | \`pty_screen\` | re-running a TUI just to capture it |
+| Block until it exits | \`pty_wait\` | \`sleep\` + \`pty_read\` loops |
+| Wait until it stops printing (prompt back) | \`pty_wait\` with \`quietMs\` | polling the buffer |
+| See all sessions | \`pty_list\` | \`ps\` for processes you started |
+| Change the terminal size | \`pty_resize\` | restarting at a new width |
+| Stop a process (keep logs) | \`pty_kill\` | \`kill\` + deleting the log |
 `,
 }
 
