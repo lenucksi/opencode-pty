@@ -42,9 +42,10 @@ export async function buildSessionNotFoundError(id: string): Promise<Error> {
   }
 
   lines.push(
-    'The process is gone, but this transcript is archived on disk.',
+    'The process is gone, but this transcript is archived on disk. Diagnose it before deciding.',
     `Read more of it with: pty_read({ id: '${archived.id}' }) or GET /api/sessions/${archived.id}/log`,
-    'Start it again if you still need it.',
+    'The run may already be complete - check the tail and exit status first.',
+    `Restart only if the result is missing: pty_spawn a new session (the old id stays archived).`,
     '</pty_session_lost>'
   )
 

@@ -249,8 +249,9 @@ describe('the TUI dependencies', () => {
   // would only hide them.
   it('overrides the November transitive advisories that have no in-range fix', () => {
     expect(manifest.overrides?.effect).toBe('4.0.0')
-    expect(manifest.overrides?.glob).toBe('14.0.2')
+    expect(manifest.overrides?.glob).toBe('14.0.6')
     expect(manifest.overrides?.minimatch).toBe('11.0.1')
+    expect(manifest.overrides?.['cross-spawn']).toBe('7.1.2')
   })
 
   // The same shape once more, and the one that arrived last: `ip-address@10.7.3` carries a

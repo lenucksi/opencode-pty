@@ -58,8 +58,9 @@ export function buildRestartNotice(input: RestartNoticeInput): string {
             : ''
         }`
       : 'Storage: archiving is disabled, lost output is gone',
-    'Archived transcripts: GET /api/sessions/<id>/log, or pty_read with the archived id.',
-    'Anything that was running has to be started again if you still need it.',
+    'Diagnose first: pty_read({ id }) and pty_read({ id, pattern: "..." }) read the archived transcript; pty_screen({ id }) works too.',
+    'The run may already be complete - check the tail and exit status before deciding.',
+    'Restart only if the result is missing or the process is still needed: pty_spawn a new session (old ids stay archived).',
     'Completion of running sessions is reported with pty_wait; if the pty_* tools are missing in this turn, retry next turn or use the HTTP API.',
     '</pty_restart>',
     ''

@@ -72,6 +72,24 @@ describe('buildSessionNotFoundError', () => {
     expect(message).toContain('</pty_session_lost>')
   })
 
+  it('names the archive and the condition before any restart advice', async () => {
+    const store = tempStore()
+    store.startSession({ ...sessionInfo(), parentSessionId: 'ses_parent' })
+    store.appendOutput('pty_lost', 'PLAY RECAP\nok=38\n')
+    store.flush()
+    store.markStaleAsLost()
+    manager.setSessionStore(store)
+
+    const message = (await buildSessionNotFoundError('pty_lost')).message
+    const archive = message.indexOf('archived on disk. Diagnose it')
+    const check = message.indexOf('check the tail and exit status first')
+    const restart = message.indexOf('Restart only if')
+    expect(archive).toBeGreaterThan(-1)
+    expect(check).toBeGreaterThan(archive)
+    expect(restart).toBeGreaterThan(check)
+    expect(message).not.toContain('Start it again if you still need it')
+  })
+
   it('stays a plain not-found for an id nobody ever saw', async () => {
     const store = tempStore()
     manager.setSessionStore(store)

@@ -77,6 +77,17 @@ describe('buildRestartNotice', () => {
     expect(text).toContain('</pty_restart>')
   })
 
+  it('puts diagnosis before respawn, with the restart as a condition', () => {
+    const text = buildRestartNotice(base)
+    const diagnose = text.indexOf('Diagnose first:')
+    const check = text.indexOf('check the tail and exit status')
+    const restart = text.indexOf('Restart only if')
+    expect(diagnose).toBeGreaterThan(-1)
+    expect(check).toBeGreaterThan(diagnose)
+    expect(restart).toBeGreaterThan(check)
+    expect(text).not.toContain('has to be started again')
+  })
+
   it('says so when archiving is switched off', () => {
     expect(buildRestartNotice({ ...base, persistEnabled: false })).toContain(
       'archiving is disabled'

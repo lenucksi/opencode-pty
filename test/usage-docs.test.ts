@@ -178,6 +178,23 @@ describe('docs stay true to the implementation', () => {
     }
   })
 
+  it('front-loads PTY in the skill description and keeps it a trigger, not a body copy', () => {
+    const d = PTY_USAGE_SKILL.description
+    expect(d).toMatch(/^Use PTY/)
+    expect(d).toContain('pty_read')
+    expect(d).toMatch(/head\/tail\|grep|head\/tail\//)
+  })
+
+  it('teaches diagnose-before-respawn after a server restart', () => {
+    const c = PTY_USAGE_SKILL.content
+    expect(c).toContain('## After a restart')
+    const diagnose = c.indexOf('pty_read({ id })')
+    const respawn = c.indexOf('Restart with `pty_spawn` only when')
+    expect(diagnose).toBeGreaterThan(-1)
+    expect(respawn).toBeGreaterThan(diagnose)
+    expect(c).toContain('Done means you can say why the old run ended')
+  })
+
   it('states the char-per-token ratio it converts the budget with', () => {
     // The budget is only meaningful to a reader who can estimate its size.
     const approxChars = DEFAULT_READ_MAX_TOKENS * CHARS_PER_TOKEN

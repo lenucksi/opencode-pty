@@ -22,7 +22,7 @@ import type { SkillDraft, SkillInfoV2 } from './types.ts'
 export const PTY_USAGE_SKILL: SkillInfoV2 = {
   name: 'pty-usage',
   description:
-    'Use when a command needs a TTY or its output must stay visible to the human: interactive prompts, long-running or background work, TUIs, watching live output, exit status, and reading or filtering captured output. Run commands unchanged and filter with pty_read - head/tail/grep in a shell cut the shared buffer before the human can see it.',
+    'Use PTY sessions (pty_*) when a command keeps running, asks for input, or paints a TUI; when the human must watch the output; and whenever you are about to pipe output through head/tail/grep - pty_read filters without cutting the shared buffer.',
   slash: false,
   location: 'opencode-pty:pty-usage',
   content: `# Using the pty_* tools
@@ -104,7 +104,7 @@ it wanted, not that the table is malformed.
   returns numbered lines from the buffer. \`pattern\` is a regex; when set,
   \`offset\`/\`limit\` apply to the matching lines. Default limit is 500 lines.
   This is the replacement for \`head\`, \`tail\`, \`grep -E\` and \`sed -n\` on a
-  session's output - see \"Keep output in the PTY buffer\" above.
+  session's output: filter in the tool, not in the command.
 - \`pty_list()\` shows every session with status, PID, line count and char
   count. A large char count with a small line count means the output is one very
   long line - typically a TUI repainting its screen as escape sequences, or
@@ -236,13 +236,10 @@ almost no lines is the signature of a program that repaints its screen.
 
 - \`pty_kill({ id })\` terminates a running process (SIGTERM) and **keeps** the
   session and its buffer for log access. Prefer this.
-- \`cleanup: true\` removes the session and frees its output buffer. It is
-  **deprecated** and you should never pass it. Not "not for the human's
-  sessions" - never, including sessions you started yourself to check something.
-  A buffer you free is evidence you cannot get back, and across 15 measured runs
-  4 models freed one, one of them deleting the exact output it was reading and
-  recording that as "expected". If you are convinced a session is worthless,
-  leave it and say so; the human prunes.
+- \`cleanup: true\` removes the session and frees its output buffer. Never pass
+  it, including on sessions you started yourself to check something: the buffer
+  is the only record of what ran. Leave a session you think is worthless and say
+  so; the human prunes. \`pty_kill\` carries the measured failure rate.
 
 Finished sessions accumulate in the list on purpose; a human prunes them. Do
 not try to keep the list tidy by removing things.
@@ -255,6 +252,23 @@ not try to keep the list tidy by removing things.
 - A session killed by \`timeoutSeconds\` reports as timed out; raise the timeout
   only if the command legitimately needs longer.
 
+## After a restart
+
+A \`<pty_restart>\` or \`<pty_session_lost>\` message means the process is gone,
+not that its output is. Diagnose before you respawn:
+
+1. \`pty_read({ id })\` - the archive survives a server restart. Use
+   \`pattern\` to pull the lines that matter, e.g. \`"ERROR|WARN|failed"\`.
+2. Read the tail and exit status. Often the run finished and the answer is
+   already there.
+3. \`pty_screen({ id })\` if it was a TUI; replay works from the archive too.
+4. Restart with \`pty_spawn\` only when the result is genuinely missing or the
+   process is still needed.
+
+Done means you can say why the old run ended and whether its output answered
+the question. A respawn throws away the diagnosis you already had on disk and
+can repeat work that finished.
+
 ## Concurrency and lifecycle
 
 - Multiple sessions run in parallel; each has its own buffer and id.
@@ -265,18 +279,10 @@ not try to keep the list tidy by removing things.
 
 ## Web UI (observer)
 
-The plugin also serves a web UI for a **human** to watch the sessions.
-
-- The port is chosen by the OS (ephemeral) unless the host configured a fixed
-  one, so it does not collide with a development server. An explicitly
-  configured port is moved to the next free one when it is already taken.
-- \`/pty-open-background-spy\` opens the UI in a browser.
-- \`/pty-show-server-url\` prints the URL that is actually in use. Call it when
-  you need to tell the user where the UI lives, or to check a session whose ids
-  predate the current boot.
-- The UI groups sessions by their parent OpenCode session, separates **Running**
-  from **Finished**, streams live output, and lets the human kill or discard
-  sessions. Agents do not need it: it exists for the user to observe and prune.
+The plugin serves a web UI so the human can watch the same sessions. Its port is
+ephemeral unless configured; use \`/pty-show-server-url\` when you need to tell
+the user where it lives, or to check a session whose ids predate the current
+boot.
 
 ## Quick reference
 

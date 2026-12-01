@@ -248,6 +248,13 @@ export const TEMPORARY_FRESHNESS_PINS = [
     reason:
       '2.0.3 is a major. opencode 2.3.x bundles a patched 1.9.17 and rewrites plugin imports of solid-js onto its own copy, so our peer floor cannot outrun the host. Recheck when the host moves to solid 2.x.',
   },
+  {
+    names: ['@opencode/plugin', '@opencode/theme'],
+    version: '2.4.2',
+    expires: '2026-12-15',
+    reason:
+      '2.4.3 is newer than the installed host (opencode 2.4.2), which bundles these packages. Our plugin builds against the host version; a higher peer floor would ask for a host that is not installed. Recheck after the host moves to 2.4.3.',
+  },
 ] as const
 
 /** Names of the pins still inside their window on `now`. */
