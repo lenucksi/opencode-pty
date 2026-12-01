@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-01
+
+### Added
+
+- **An admin CLI and admin MCP server outside OpenCode.** `agentterm-admin` (and its alias
+  `opencode-pty-admin`) exposes `list`, `inspect`, `stop`, `remove`, `restart` and `doctor`
+  against the shared daemon; `agentterm-admin-mcp` exposes the same operations as six tools.
+  Both call one implementation over `PtyClient`. Tests run against an isolated real daemon,
+  with overridable socket, state and runtime directories - no fallback to live state.
+- **`doctor` now reports duplicate daemons precisely.** It lists every candidate socket with
+  pid/liveness, the daemon generation, origin generations, and duplicate project keys, ports
+  and sockets. A port conflict is described as either a stale listener of this daemon
+  generation or a foreign instance; a foreign web server is never reused, because its session
+  list would be foreign.
+
+### Changed
+
+- **PTY exit notices reach the model after the turn ends.** The notifier waits for the parent
+  session to be idle and sends with `delivery: "steer"` and `resume: true`, so the host starts
+  a new turn instead of leaving the notice `stranded` in the inbox.
+- **A shared shell-to-PTY table keeps output visible.** The tool descriptions and the
+  `pty-usage` skill now say what to use instead of `head`, `tail`, `grep`, `sed` and
+  redirection: run the command unchanged and filter the retained buffer with `pty_read`.
+- **Restart notices diagnose before respawning.** `<pty_restart>` and `<pty_session_lost>`
+  point at the archived transcript and the tail/exit check first; restarting is conditional
+  on the result actually being missing. The `pty-usage` skill carries the same sequence.
+- **Matched the installed OpenCode 2.4.3 host** and cleared two new transitive advisories
+  through overrides (`cross-spawn`, `glob`).
+
+### Fixed
+
+- The skill description is PTY-front-loaded with three trigger branches, and duplicated
+  guidance in the skill was pruned.
+
 ## [1.0.4] - 2026-11-17
 
 ### Added
