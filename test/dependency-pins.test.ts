@@ -24,7 +24,7 @@ describe('temporary freshness pins', () => {
     for (const entry of TEMPORARY_FRESHNESS_PINS) {
       for (const name of entry.names) expect(held).toContain(name)
     }
-    // OpenTUI is no longer held: opencode 2.4.2 bundles 0.9.9, so the gate may
+    // OpenTUI is no longer held: opencode 2.4.3 bundles 0.9.9, so the gate may
     // demand it. Only solid-js stays pinned while the host runs 1.9.17.
     expect(held).not.toContain('@opentui/core')
     expect(held).not.toContain('@opentui/solid')

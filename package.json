@@ -114,7 +114,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
-    "@opencode/theme": "2.4.2",
+    "@opencode/theme": "2.4.3",
     "@opentui/core": "0.9.9",
     "@opentui/solid": "0.9.9",
     "@playwright/test": "1.65.1",
@@ -127,11 +127,11 @@
     "solid-js": "1.9.19",
     "typescript": "^7.0.2",
     "vite": "8.4.0",
-    "@opencode/plugin": "2.4.2"
+    "@opencode/plugin": "2.4.3"
   },
   "peerDependencies": {
     "typescript": "^7.0.2",
-    "@opencode/theme": ">=2.4.2",
+    "@opencode/theme": ">=2.4.3",
     "@opentui/core": ">=0.9.9",
     "@opentui/solid": ">=0.9.9",
     "solid-js": ">=1.9.19"
@@ -144,7 +144,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@opencode-ai/plugin": "1.19.6",
     "@opencode-ai/sdk": "1.19.6",
-    "@opencode/plugin": "2.4.2",
+    "@opencode/plugin": "2.4.3",
     "bun-pty": "^0.6.2",
     "ghostty-web": "github:anomalyco/ghostty-web#6e24d040458ddd7aae81572fe2901deec32f9fe7",
     "open": "^11.0.4"
