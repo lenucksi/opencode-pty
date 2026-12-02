@@ -68,7 +68,7 @@ OpenCode V2 (recommended):
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": [{ "package": "@lenucksi/agentterm", "options": { "port": 4200, "autostart": true } }]
+  "plugins": [{ "package": "@lenucksi/agentterm", "options": { "port": 4200, "autostart": true } }]
 }
 ```
 

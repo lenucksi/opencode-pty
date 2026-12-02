@@ -71,7 +71,7 @@ path to a file:
 
 ```json
 {
-  "plugin": [
+  "plugins": [
     { "package": "@lenucksi/agentterm/v2", "options": { "port": 4200, "autostart": true } }
   ]
 }

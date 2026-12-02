@@ -64,8 +64,8 @@ export function installPlan(env: InstallEnv): readonly InstallEdge[] {
       harness: 'opencode',
       title: 'OpenCode — the plugin, which is also the TUI panel',
       file: opencodeFile,
-      snippet: JSON.stringify({ plugin: [opencodeEntry()] }, null, 2),
-      note: 'merges into the existing "plugin" array; nothing else in the file is touched',
+      snippet: JSON.stringify({ plugins: [opencodeEntry()] }, null, 2),
+      note: 'merges into the existing "plugins" array; nothing else in the file is touched',
     },
     {
       harness: 'generic',
@@ -117,7 +117,15 @@ export function mergeOpencodeConfig(existing: string | null): string {
     throw new Error('opencode.json must contain a JSON object')
   }
   const config = parsed as Record<string, unknown>
-  const current = Array.isArray(config.plugin) ? config.plugin : []
+  // `plugins` is the current key; `plugin` is deprecated but still read. A file
+  // that already uses the old key keeps it, so an install does not silently
+  // rewrite more of the user's config than it has to.
+  const key: 'plugins' | 'plugin' = Array.isArray(config.plugins)
+    ? 'plugins'
+    : Array.isArray(config.plugin)
+      ? 'plugin'
+      : 'plugins'
+  const current = Array.isArray(config[key]) ? (config[key] as unknown[]) : []
   const kept = current.filter((entry) => {
     if (typeof entry === 'string') return entry !== PACKAGE_NAME
     if (typeof entry !== 'object' || entry === null) return true
@@ -133,7 +141,7 @@ export function mergeOpencodeConfig(existing: string | null): string {
     previous?.options === undefined
       ? opencodeEntry()
       : { ...opencodeEntry(), options: previous.options }
-  config.plugin = [...kept, restored]
+  config[key] = [...kept, restored]
   return `${JSON.stringify(config, null, 2)}\n`
 }
 

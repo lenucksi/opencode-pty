@@ -55,7 +55,7 @@ describe('the plan', () => {
     const opencode = plan.find((edge) => edge.harness === 'opencode')
 
     expect(opencode?.snippet).toContain(PACKAGE_NAME)
-    expect(opencode?.snippet).toContain('"plugin"')
+    expect(opencode?.snippet).toContain('"plugins"')
     // The file it writes is the global config, and it is the only edge with one.
     expect(opencode?.file).toBe(opencodeConfigPath(env))
     expect(plan.filter((edge) => edge.file !== null)).toHaveLength(1)
@@ -109,9 +109,9 @@ describe('merging an existing opencode.json', () => {
 
   it('does not add a second entry for this package', () => {
     const once = mergeOpencodeConfig(null)
-    const twice = JSON.parse(mergeOpencodeConfig(once)) as { plugin: unknown[] }
+    const twice = JSON.parse(mergeOpencodeConfig(once)) as { plugins: unknown[] }
 
-    expect(twice.plugin).toHaveLength(1)
+    expect(twice.plugins).toHaveLength(1)
   })
 
   it('keeps the options an earlier install chose', () => {
@@ -133,8 +133,8 @@ describe('merging an existing opencode.json', () => {
   })
 
   it('starts from an empty object when the file does not exist', () => {
-    const merged = JSON.parse(mergeOpencodeConfig(null)) as { plugin: unknown[] }
-    expect(merged.plugin).toEqual([{ package: PACKAGE_NAME }])
+    const merged = JSON.parse(mergeOpencodeConfig(null)) as { plugins: unknown[] }
+    expect(merged.plugins).toEqual([{ package: PACKAGE_NAME }])
   })
 })
 
