@@ -43,7 +43,9 @@ bun run capture:demo
 
 This records the Web UI at 1920x1080 against a throwaway server with an
 isolated state directory, then writes `docs/media/web-ui-demo.gif` plus a
-poster frame. Session output comes from the canned scripts in
+poster frame. `bun run capture:tui` starts an isolated OpenCode in a PTY,
+opens `/pty-settings` through the web interface, and writes
+`docs/media/tui-settings.png`. Session output comes from the canned scripts in
 `test/e2e/demo-*.py`, so the recording never contains real data.
 
 ### Manual TUI resize check

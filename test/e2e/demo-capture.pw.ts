@@ -156,6 +156,16 @@ test('record README demo', async ({ page }) => {
   const retention = page.getByTestId('settings-retention')
   await retention.scrollIntoViewIfNeeded()
   await page.waitForTimeout(BEAT * 2)
+
+  // The output-filter control is the settings change this recording exists to
+  // show: the old demo predates it. Select a mode and keep a still for the README.
+  const outputFilter = page.locator('#settings-output-filter')
+  await outputFilter.scrollIntoViewIfNeeded()
+  await outputFilter.selectOption('warn')
+  await page.waitForTimeout(BEAT)
+  await page.screenshot({ path: 'docs/media/web-ui-settings.png' })
+  await page.waitForTimeout(BEAT)
+
   // close the dialog
   await page.keyboard.press('Escape')
   await page.waitForTimeout(BEAT)

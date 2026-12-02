@@ -10,7 +10,6 @@ harnesses that are not OpenCode, and a standalone web terminal — like tmux, bu
 agent-native.
 
 [![CI](https://github.com/lenucksi/opencode-pty/actions/workflows/ci.yml/badge.svg)](https://github.com/lenucksi/opencode-pty/actions/workflows/ci.yml)
-[![Coverage](https://img.shields.io/badge/coverage-80%25+-brightgreen)](https://github.com/lenucksi/opencode-pty)
 [![Version](https://img.shields.io/npm/v/@lenucksi%2Fagentterm)](https://www.npmjs.com/package/@lenucksi/agentterm)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -19,7 +18,7 @@ run dev servers, watchers, REPLs and TUIs in the background, send them input, re
 their output on demand, and get notified when they exit. Multiple sessions, real
 terminal emulation, a web UI and a TUI panel.
 
-**Status:** actively maintained on `local/modernized` (1.0.1), published as
+**Status:** actively maintained on `local/modernized` (1.1.0), published as
 `@lenucksi/agentterm`. Fork of
 [shekohex/opencode-pty](https://github.com/shekohex/opencode-pty); features are kept in a
 shape that can be contributed upstream. The plugin id, the daemon socket and the state
@@ -29,6 +28,41 @@ sidebar preferences of every existing install.
 ![agentterm in the browser](docs/media/web-ui-demo.gif)
 
 ![agentterm's TUI panel in OpenCode](docs/media/tui-demo.gif)
+
+## Install
+
+OpenCode V2 (recommended):
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [{ "package": "@lenucksi/agentterm", "options": { "port": 4200, "autostart": true } }]
+}
+```
+
+`@lenucksi/agentterm` and `@lenucksi/agentterm/v2` are the same plugin — the bare name loads the V2
+half, so a configuration that names either works. The TUI half is `@lenucksi/agentterm/v2/tui`,
+and the host finds it by itself when the plugin directory has one.
+
+This plugin needs OpenCode 2.x: the V1 plugin shape is gone, and the V2 half is the
+only one there is.
+
+### Not OpenCode? MCP.
+
+The same nine tools, over MCP, for a harness that speaks it — Claude Code, Codex:
+
+```json
+{
+  "mcpServers": {
+    "pty": { "command": "bunx", "args": ["-p", "@lenucksi/agentterm", "agentterm-mcp"] }
+  }
+}
+```
+
+Same daemon, same sessions, same result tags — a session an MCP client starts is a
+session the OpenCode plugin lists. The texts, the permission gate and the completion
+signal are the route's own: see [`docs/mcp.md`](docs/mcp.md). The web interface is
+also a binary of its own (`bunx -p @lenucksi/agentterm agentterm-web`) for a human who wants to watch.
 
 ## Why agentterm?
 
@@ -61,48 +95,13 @@ long-lived, and both watch it through the web UI or the TUI panel. You get a rea
 buffer with byte-exact paging, mouse reporting, selection, true colour, and exit
 notifications instead of polling — like tmux, but agent-native.
 
-## Install
-
-OpenCode V2 (recommended):
-
-```json
-{
-  "$schema": "https://opencode.ai/config.json",
-  "plugins": [{ "package": "@lenucksi/agentterm", "options": { "port": 4200, "autostart": true } }]
-}
-```
-
-`@lenucksi/agentterm` and `@lenucksi/agentterm/v2` are the same plugin — the bare name loads the V2
-half, so a configuration that names either works. The TUI half is `@lenucksi/agentterm/v2/tui`,
-and the host finds it by itself when the plugin directory has one.
-
-This plugin needs OpenCode 2.x: the V1 plugin shape is gone, and the V2 half is the
-only one there is.
-
-### Not OpenCode? MCP.
-
-The same eight tools, over MCP, for a harness that speaks it — Claude Code, Codex:
-
-```json
-{
-  "mcpServers": {
-    "pty": { "command": "bunx", "args": ["-p", "@lenucksi/agentterm", "agentterm-mcp"] }
-  }
-}
-```
-
-Same daemon, same sessions, same result tags — a session an MCP client starts is a
-session the OpenCode plugin lists. The texts, the permission gate and the completion
-signal are the route's own: see [`docs/mcp.md`](docs/mcp.md). The web interface is
-also a binary of its own (`bunx -p @lenucksi/agentterm agentterm-web`) for a human who wants to watch.
-
 ## Where to find it
 
 - **As an OpenCode plugin** — `@lenucksi/agentterm` in `opencode.json`; the TUI panel is
   found by the host from the package itself. The plugin id it reports is `opencode-pty`.
 - **As an MCP server** — the same package ships `agentterm-mcp`, an MCP stdio server for
   harnesses that are not OpenCode (Claude Code, Codex, anything that speaks MCP). It is
-  not a Bash replacement: the eight `pty_*` tools are added next to whatever shell tool
+  not a Bash replacement: the nine `pty_*` tools are added next to whatever shell tool
   the harness already has.
 - **As an admin CLI** — `agentterm-admin list|inspect|stop|remove|restart|doctor` manages
   the shared daemon and its sessions from outside OpenCode. `doctor` reports sockets,
@@ -135,9 +134,29 @@ pty_read:  id="pty_a1b2c3d4", pattern="error|ERROR", ignoreCase=true
 pty_write: id="pty_a1b2c3d4", data="\x03"
 → Ctrl+C
 
-pty_kill:  id="pty_a1b2c3d4", cleanup=true
-→ terminated and freed
+pty_kill:  id="pty_a1b2c3d4"
+→ terminated; the buffer stays readable
 ```
+
+## Output filtering
+
+A PTY command that pipes through `| head` or `| tail` cuts the shared buffer
+before the human watching the session can see it. The plugin can handle that:
+
+- `off` runs the command exactly as written;
+- `warn` runs it and explains the `pty_read` alternative;
+- `strip` removes a safe top-level `| head`/`| tail` before the spawn (default);
+- `reject` refuses a safe filter before anything runs.
+
+```json
+"plugins": [{ "package": "@lenucksi/agentterm", "options": { "outputFiltering": "warn" } }]
+```
+
+`pty_spawn` accepts a per-call `filterMode` override, and the MCP route reads
+`PTY_OUTPUT_FILTER`. The web Settings dialog and the TUI `/pty-settings` page
+expose the same switch. Only a simple top-level pipeline is touched; control
+flow, command substitution, byte/follow flags and streaming producers such as
+`yes` or `tail -f` are left alone and reported instead.
 
 ## Why this over the alternatives
 
@@ -167,12 +186,13 @@ pty_screen({ id: "pty_..." })
 
 Environment variables (full table in [`docs/configuration.md`](docs/configuration.md)):
 
-| Variable               | Default      | What it does              |
-| ---------------------- | ------------ | ------------------------- |
-| `PTY_MAX_BUFFER_LINES` | `50000`      | Lines kept per session    |
-| `PTY_READ_MAX_TOKENS`  | `25000`      | Default `pty_read` budget |
-| `PTY_WEB_PORT`         | `0` (random) | Web UI port               |
-| `PTY_WEB_HOSTNAME`     | `::1`        | Web UI bind host          |
+| Variable               | Default      | What it does                               |
+| ---------------------- | ------------ | ------------------------------------------ |
+| `PTY_MAX_BUFFER_LINES` | `50000`      | Lines kept per session                     |
+| `PTY_READ_MAX_TOKENS`  | `25000`      | Default `pty_read` budget                  |
+| `PTY_WEB_PORT`         | `0` (random) | Web UI port                                |
+| `PTY_WEB_HOSTNAME`     | `::1`        | Web UI bind host                           |
+| `PTY_OUTPUT_FILTER`    | `strip`      | `off`, `warn`, `strip` or `reject` for MCP |
 
 Plugin options (V2): `port`, `hostname`, `autostart`, `daemon`, `stateDir`, `retention`,
 `outputFiltering`. `outputFiltering` is `off`, `warn`, `strip` (default) or `reject`
@@ -188,22 +208,27 @@ See `docs/configuration.md`.
 
 ## Status, versioning, upgrade
 
-- **Status**: actively maintained on `local/modernized` (1.0.0). Fork of
+- **Status**: actively maintained on `local/modernized` (1.1.0). Fork of
   [shekohex/opencode-pty](https://github.com/shekohex/opencode-pty); features are kept in a
   shape that can be contributed upstream.
 - **Versioning**: SemVer. Breaking changes get a major bump.
 - **Upgrade**: OpenCode checks for plugin updates on startup. Force a clean reinstall with
-  `rm -rf ~/.cache/opencode/node_modules/opencode-pty && opencode`.
+  `rm -rf ~/.cache/opencode/packages/@lenucksi/agentterm && opencode`.
 
 ## Web UI & TUI panel
 
-- **Web UI**: React/xterm, real-time WebSocket streaming, mouse selection, themes,
+- **Web UI**: React/ghostty-web, real-time WebSocket streaming, mouse selection, themes,
   download, session groups, coloured output. Start with `/pty-open-background-spy`.
-- **TUI panel**: a PTY section in OpenCode's sidebar (2.0.23+) and a per-conversation
-  session panel (`/pty-sessions`), with coloured output, scrollback and a command line.
+- **TUI panel**: a PTY section in OpenCode's sidebar (2.0.23+), a per-conversation
+  session panel (`/pty-sessions`) with coloured output, scrollback and a command line,
+  and `/pty-settings` for build/retention, the output-filter mode, docs and licences.
 - **REST API + WebSocket**: see [`docs/api.md`](docs/api.md).
 - **Version identity**: `GET /api/server` and the Settings dialog show the build's
   version and the commit it was built from.
+
+![Output filters in the web settings](docs/media/web-ui-settings.png)
+
+![The TUI settings and help page, shown in the web terminal](docs/media/tui-settings.png)
 
 ## How it works
 
@@ -235,6 +260,7 @@ bun install --force --frozen-lockfile
 bun run test:local   # full quality gate (~15 steps)
 bun run test:llm     # real model, costs tokens
 bun run capture:demo # regenerate docs/media/web-ui-demo.gif
+bun run capture:tui  # regenerate docs/media/tui-settings.png
 ```
 
 See [`docs/development.md`](docs/development.md).

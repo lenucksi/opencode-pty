@@ -62,6 +62,8 @@ hundreds of package rows.
 
 ### Output filters
 
+![Output filters in the web settings](media/web-ui-settings.png)
+
 Settings has an **Output filters** control for the mode a future `pty_spawn`
 uses: `off`, `warn`, `strip` or `reject`. `strip` removes a safe `| head`/`| tail`
 inside a shell command before the process starts, `warn` leaves it and explains

@@ -1,4 +1,7 @@
 import { OpencodeClient } from '@opencode-ai/sdk'
+import { mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { initManager } from '../../src/plugin/pty/manager.ts'
 import { setParentSessionTitleResolver } from '../../src/plugin/pty/parent-session-title.ts'
 import { PTYServer } from '../../src/web/server/server.ts'
@@ -24,7 +27,11 @@ if (!server.server.url) {
   throw new Error('Server URL not available.')
 }
 
-await Bun.write('/tmp/demo-server-port.txt', server.server.url.href)
+const portFile =
+  process.env.DEMO_PORT_FILE ??
+  join(homedir(), '.cache', 'tmp', 'opencode', 'capture-demo', 'server-port.txt')
+mkdirSync(dirname(portFile), { recursive: true })
+await Bun.write(portFile, server.server.url.href)
 
 const response = await fetch(`${server.server.url}/api/sessions`)
 if (!response.ok) {

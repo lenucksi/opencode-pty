@@ -17,12 +17,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   untouched. `warn` explains the `pty_read` alternative; `reject` refuses a safe
   filter before anything runs; `strip` removes it and names what was removed.
   The MCP route reads `PTY_OUTPUT_FILTER`.
+- **The output-filter mode is switchable from both interfaces.** The web Settings
+  dialog and the TUI `/pty-settings` page expose `off|warn|strip|reject`; the web
+  route is `GET`/`PUT /api/output-filtering`, and the TUI page also shows the
+  build, retention, human docs, the model guide and the licence groups.
+- **The OpenCode config examples use the current `plugins` key.** `plugin` is
+  deprecated; the installer still reads and preserves an existing `plugin` key.
 
 ### Fixed
 
 - The archived-session measurement in the output-filtering guidance is corrected:
   34 of 218 sessions contained a genuine cut (24 `| tail`, 5 `| head`, 4
   `| grep`), not the earlier 114/74/52/46/18 figures.
+- README claims corrected: nine `pty_*` tools (not eight), `pty_kill` without the
+  buffer-destroying `cleanup`, ghostty-web (not xterm), and the current package
+  version.
 
 ## [1.1.0] - 2026-12-01
 

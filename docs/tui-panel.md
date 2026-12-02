@@ -159,6 +159,8 @@ failing.
 
 ### Settings and help page
 
+![The TUI settings and help page, shown in the web terminal](media/tui-settings.png)
+
 `/pty-settings` (palette id `opencode-pty.settings`) opens a full-screen plugin
 page. It carries the web view's settings/help content into the TUI:
 

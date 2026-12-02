@@ -10,11 +10,21 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const ROOT = resolve(import.meta.dir, '..')
-const PORT_FILE = '/tmp/demo-server-port.txt'
-const STATE_DIR = '/tmp/opencode-pty-demo/state'
+const CACHE_ROOT = join(homedir(), '.cache', 'tmp', 'opencode', 'capture-demo')
+const PLAYWRIGHT_LIBS = join(homedir(), '.local', 'share', 'playwright-libs', 'usr', 'lib64')
+const LIB_ENV = existsSync(PLAYWRIGHT_LIBS)
+  ? {
+      LD_LIBRARY_PATH: [PLAYWRIGHT_LIBS, process.env.LD_LIBRARY_PATH]
+        .filter((part) => part !== undefined && part !== '')
+        .join(':'),
+    }
+  : {}
+const PORT_FILE = join(CACHE_ROOT, 'server-port.txt')
+const STATE_DIR = join(CACHE_ROOT, 'state')
 const RAW_DIR = join(ROOT, 'test-results', 'demo-raw')
 const MEDIA_DIR = join(ROOT, 'docs', 'media')
 const GIF_PATH = join(MEDIA_DIR, 'web-ui-demo.gif')
@@ -67,6 +77,7 @@ async function startDemoServer(): Promise<ServerHandle> {
     env: {
       ...process.env,
       NODE_ENV: 'test',
+      DEMO_PORT_FILE: PORT_FILE,
       OPENCODE_PTY_STATE_DIR: STATE_DIR,
     },
     stdio: ['ignore', 'inherit', 'inherit'],
@@ -95,7 +106,7 @@ async function runCapture(baseURL: string): Promise<void> {
     'bun',
     ['x', 'playwright', 'test', '--config', 'playwright.demo.config.ts'],
     {
-      env: { DEMO_BASE_URL: baseURL },
+      env: { DEMO_BASE_URL: baseURL, ...LIB_ENV },
     }
   )
   if (code !== 0) {
