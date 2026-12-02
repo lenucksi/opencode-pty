@@ -157,6 +157,22 @@ and the footer counts it — id, status, terminal size, output lines, and how ma
 screen are on view. Size matters: a program given 120x40 and shown in 80 columns is wrapping, not
 failing.
 
+### Settings and help page
+
+`/pty-settings` (palette id `opencode-pty.settings`) opens a full-screen plugin
+page. It carries the web view's settings/help content into the TUI:
+
+- build version and commit, and the archive retention policy;
+- the `outputFiltering` mode (`off|warn|strip|reject`), applied through the
+  server's `/api/output-filtering` route; a server that predates the route says
+  so instead of failing the page;
+- the human docs, the model's guide and the third-party licence groups from
+  `/api/docs` and `/api/licenses`.
+
+The page is read-mostly: the filter mode is its only mutation. `← back` returns
+to the home route. Remote servers that do not expose the filter route keep the
+rest of the page usable.
+
 ### Driving the program on screen
 
 **Sending input works; free typing does not, and the difference is the SDK.**

@@ -60,6 +60,16 @@ the artifact answers `available: false` and still shows the credits. Each group 
 collapsed until opened, so the tab reads as thirteen licence lines rather than
 hundreds of package rows.
 
+### Output filters
+
+Settings has an **Output filters** control for the mode a future `pty_spawn`
+uses: `off`, `warn`, `strip` or `reject`. `strip` removes a safe `| head`/`| tail`
+inside a shell command before the process starts, `warn` leaves it and explains
+the `pty_read` alternative, `reject` refuses it, and `off` disables the check.
+The value is process state, not a saved preference: it resets to the plugin's
+`outputFiltering` option when the server restarts. It is served by
+`GET`/`PUT /api/output-filtering`.
+
 ### The daemon
 
 Settings has a **Daemon** section with a _Restart the daemon_ button. It rolls

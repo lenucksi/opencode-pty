@@ -28,6 +28,16 @@ export const routes = {
     methods: ['GET'] as const,
   },
   /**
+   * How commands that pipe output through `| head`/`| tail` are treated.
+   *
+   * The value lives in the process, not in a file: it is what `pty_spawn` reads for
+   * a spawn that carries no override, so a `PUT` changes what the next spawn does.
+   */
+  outputFiltering: {
+    path: '/api/output-filtering',
+    methods: ['GET', 'PUT'] as const,
+  },
+  /**
    * Third-party notices for the docs dialog's Licences tab, generated from
    * `bun pm licenses --json` at build time and served from `dist/licenses.json`.
    */

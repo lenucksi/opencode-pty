@@ -1,6 +1,11 @@
 import type { ServerInfoResponse } from '../../shared/types.ts'
-import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
+import { type ChangeEvent, type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { type BuildInfo, describeBuild } from '../../../shared/build-info.ts'
+import {
+  OUTPUT_FILTER_MODES,
+  type OutputFilterMode,
+  parseOutputFilterMode,
+} from '../../../plugin/pty/filter-mode.ts'
 import { api } from '../../shared/api-client.ts'
 import { useDialog } from '../hooks/use-dialog.ts'
 import { copyTextToClipboard } from '../lib/clipboard.ts'
@@ -109,6 +114,71 @@ export function SettingsModal({
     })
   }, [buildInfo])
 
+  /**
+   * How a command that pipes through `| head`/`| tail` is treated.
+   *
+   * The mode is process state, not a stored preference, so it is read from the
+   * server every time the dialog opens - a value cached in this page would claim a
+   * mode the next spawn no longer uses.
+   */
+  const [filterMode, setFilterMode] = useState<OutputFilterMode | null>(null)
+  const [filterSaving, setFilterSaving] = useState(false)
+  const [filterMessage, setFilterMessage] = useState('')
+
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    setFilterMode(null)
+    setFilterMessage('')
+    void api.outputFiltering
+      .get()
+      .then((answer) => {
+        if (!cancelled) setFilterMode(answer.mode)
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        setFilterMode(null)
+        setFilterMessage(
+          `Could not read the filter mode: ${error instanceof Error ? error.message : String(error)}`
+        )
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open])
+
+  const handleFilterModeChange = useCallback((event: ChangeEvent<HTMLSelectElement>) => {
+    const next = parseOutputFilterMode(event.target.value)
+    if (next === null) return
+    setFilterMode(next)
+    setFilterSaving(true)
+    setFilterMessage('Saving…')
+    void api.outputFiltering
+      .set(next)
+      .then((answer) => {
+        setFilterMode(answer.mode)
+        setFilterMessage('')
+      })
+      .catch((error: unknown) => {
+        setFilterMessage(
+          `The filter mode was not saved: ${error instanceof Error ? error.message : String(error)}`
+        )
+        // The select already moved to the mode that was asked for; the process did
+        // not, so the control has to go back to what it actually uses.
+        void api.outputFiltering
+          .get()
+          .then((answer) => {
+            setFilterMode(answer.mode)
+          })
+          .catch(() => {
+            // The read failed too; the message above already says the write did.
+          })
+      })
+      .finally(() => {
+        setFilterSaving(false)
+      })
+  }, [])
+
   useEffect(
     () => () => {
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
@@ -190,6 +260,39 @@ export function SettingsModal({
               </>
             )}
           </div>
+        </section>
+        <section className="settings-section">
+          <label className="settings-label" htmlFor="settings-output-filter">
+            Output filters
+          </label>
+          <select
+            id="settings-output-filter"
+            className="settings-output-filter"
+            value={filterMode ?? ''}
+            disabled={filterSaving}
+            onChange={handleFilterModeChange}
+          >
+            {/* A value the page has not read yet must not look like a mode. */}
+            {filterMode === null ? (
+              <option value="" disabled>
+                Checking…
+              </option>
+            ) : null}
+            {OUTPUT_FILTER_MODES.map((mode) => (
+              <option key={mode} value={mode}>
+                {mode}
+              </option>
+            ))}
+          </select>
+          <span className="settings-output-filter-message" aria-live="polite">
+            {filterMessage}
+          </span>
+          <span className="settings-output-filter-note">
+            What a command that pipes through <code>| head</code> or <code>| tail</code> gets:
+            <code> strip</code> removes a safe one before the spawn, <code>warn</code> runs it and
+            explains the cut, <code>reject</code> refuses it, <code>off</code> disables the check.
+            This applies to this process and returns to the plugin's option on restart.
+          </span>
         </section>
         <section className="settings-section settings-section-build">
           <span className="settings-label">Version</span>

@@ -9,6 +9,7 @@ import { noteDaemonPid } from './daemon-state.ts'
 import { listWithDaemonPid } from './daemon-status.ts'
 import { subscribeNotices } from './notices.ts'
 import { registerFilterCommand } from './filter-command.ts'
+import { createSettingsPage } from './settings-page.ts'
 import { firstLookBurst } from './first-look.ts'
 import { type PanelSession, resolveParentTitles } from './lib.ts'
 import {
@@ -363,6 +364,20 @@ export default Plugin.define({
       set: (query) => setPrefs((draft) => setFilter(draft, query)),
       debug,
     })
+
+    /**
+     * The settings and help page.
+     *
+     * A router page rather than a panel: none of what it shows belongs to one session, and
+     * the answers are the server's - so opening it never starts a server (`find(false)`),
+     * it says so instead.
+     */
+    createSettingsPage({
+      context,
+      findOrigin: () => originFinder.find(false),
+      tones,
+      debug,
+    }).register()
 
     const view = (): PanelView => {
       const titles = parentTitles(panel.sessions)

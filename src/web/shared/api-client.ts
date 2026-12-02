@@ -12,12 +12,18 @@ import type {
 import { routes } from './routes'
 import type { LicensesResponse } from './licenses.ts'
 import type { UsageDocsResponse } from './usage-docs.ts'
+import type { OutputFilterMode } from '../../plugin/pty/filter-mode.ts'
 
 /** What a roll of the daemon answered. */
 export interface DaemonRestartResponse {
   readonly oldPid: number
   readonly newPid: number
   readonly restarted: boolean
+}
+
+/** The process-local output-filter mode. */
+export interface OutputFilteringResponse {
+  readonly mode: OutputFilterMode
 }
 // Extract path parameters from route pattern at compile time
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- infer _ is intentional for type pattern matching
@@ -38,7 +44,7 @@ type ApiFetchOptions<
 > = {
   method: Method
   params?: ExtractParams<Route['path']>
-  body?: Method extends 'POST' ? unknown : never
+  body?: Method extends 'POST' | 'PUT' ? unknown : never
   baseUrl?: string
   query?: Record<string, string | number | undefined>
 }
@@ -80,7 +86,7 @@ export async function apiFetch<
     headers: { 'Content-Type': 'application/json' },
   }
 
-  if (options.body && options.method === 'POST') {
+  if (options.body && (options.method === 'POST' || options.method === 'PUT')) {
     fetchOptions.body = JSON.stringify(options.body)
   }
 
@@ -250,6 +256,27 @@ export function createApiClient(baseUrl: string) {
         method: 'GET',
         baseUrl,
       }),
+
+    /**
+     * How `| head`/`| tail` in a spawned command is treated.
+     *
+     * The value is process state, not a stored preference: `set` decides what the
+     * next spawn does in the process that owns the tools, and a restart puts the
+     * plugin's `outputFiltering` option back in its place.
+     */
+    outputFiltering: {
+      get: () =>
+        apiFetchJson<typeof routes.outputFiltering, 'GET', OutputFilteringResponse>(
+          routes.outputFiltering,
+          { method: 'GET', baseUrl }
+        ),
+
+      set: (mode: OutputFilterMode) =>
+        apiFetchJson<typeof routes.outputFiltering, 'PUT', OutputFilteringResponse>(
+          routes.outputFiltering,
+          { method: 'PUT', body: { mode }, baseUrl }
+        ),
+    },
 
     /**
      * Roll the daemon.

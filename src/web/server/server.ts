@@ -30,6 +30,7 @@ const NOTICE_TOPIC = 'notices'
 import { restartDaemonRoute } from './handlers/daemon.ts'
 import { handleUsageDocs } from './handlers/usage-docs.ts'
 import { handleLicenses } from './handlers/licenses.ts'
+import { handleGetOutputFiltering, handleSetOutputFiltering } from './handlers/output-filtering.ts'
 import { handleWebSocketMessage } from './handlers/websocket.ts'
 import type { WSMessageServerNotice } from '../shared/types.ts'
 
@@ -247,6 +248,10 @@ export class PTYServer implements Disposable {
         },
         [routes.licenses.path]: {
           GET: () => handleLicenses(),
+        },
+        [routes.outputFiltering.path]: {
+          GET: () => handleGetOutputFiltering(),
+          PUT: (request: Request) => handleSetOutputFiltering(request),
         },
         [routes.daemon.path]: {
           POST: (request: Request) => restartDaemonRoute(request),
