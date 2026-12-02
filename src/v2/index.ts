@@ -1,6 +1,7 @@
 import { installHostAdapter } from '../adapters/index.ts'
 import { originFrom } from '../shared/notice.ts'
 import { createV2Adapter } from '../adapters/v2/index.ts'
+import { resolveOutputFilterMode, setOutputFilterMode } from '../plugin/pty/filter-mode.ts'
 import { daemonPid, getPtyManager, restartDaemon } from '../plugin/pty/manager.ts'
 import { setParentSessionTitleResolver } from '../plugin/pty/parent-session-title.ts'
 import { logPtyEvent } from '../plugin/pty/plugin-log.ts'
@@ -44,6 +45,10 @@ async function runRegistration(
 export const Plugin: PluginV2 = define({
   id: 'opencode-pty',
   setup: async (ctx: PluginContextV2) => {
+    // Read before the tool transform: the transform publishes the descriptions,
+    // and a mode that arrives afterwards would be visible one reload late.
+    setOutputFilterMode(resolveOutputFilterMode(ctx.options?.outputFiltering))
+
     const sessionDomain = ctx.session
     const getSession = sessionDomain?.get
     if (typeof getSession === 'function') {

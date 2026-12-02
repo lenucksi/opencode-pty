@@ -4,13 +4,41 @@
 
 ### Environment Variables
 
-| Variable                      | Default      | Description                                                       |
-| ----------------------------- | ------------ | ----------------------------------------------------------------- |
-| `PTY_MAX_BUFFER_LINES`        | `50000`      | Maximum lines to keep in output buffer per session                |
-| `PTY_READ_MAX_TOKENS`         | `25000`      | Default `pty_read` result budget, in tokens (~100 kB)             |
-| `PTY_READ_MAX_TOKENS_CEILING` | `125000`     | Hard ceiling on a caller's `maxTokens` request (~500 kB)          |
-| `PTY_WEB_HOSTNAME`            | `::1`        | Hostname for the web server to bind to (IPv6 loopback by default) |
-| `PTY_WEB_PORT`                | `0` (random) | Port for the web server (0 = random port)                         |
+| Variable                      | Default      | Description                                                        |
+| ----------------------------- | ------------ | ------------------------------------------------------------------ |
+| `PTY_MAX_BUFFER_LINES`        | `50000`      | Maximum lines to keep in output buffer per session                 |
+| `PTY_READ_MAX_TOKENS`         | `25000`      | Default `pty_read` result budget, in tokens (~100 kB)              |
+| `PTY_READ_MAX_TOKENS_CEILING` | `125000`     | Hard ceiling on a caller's `maxTokens` request (~500 kB)           |
+| `PTY_WEB_HOSTNAME`            | `::1`        | Hostname for the web server to bind to (IPv6 loopback by default)  |
+| `PTY_WEB_PORT`                | `0` (random) | Port for the web server (0 = random port)                          |
+| `PTY_OUTPUT_FILTER`           | `strip`      | `off`, `warn`, `strip` or `reject` for display filters (MCP route) |
+
+### Output filtering
+
+A PTY command that pipes output through `head` or `tail` cuts the shared buffer
+before the human watching the session can see it. `outputFiltering` controls
+what the plugin does about that:
+
+| Mode     | Behaviour                                                       |
+| -------- | --------------------------------------------------------------- |
+| `off`    | Run the command exactly as written.                             |
+| `warn`   | Run it, then explain the cut and the `pty_read` alternative.    |
+| `strip`  | Remove a _safe_ `\| head`/`\| tail` before the spawn (default). |
+| `reject` | Refuse a _safe_ filter before anything runs.                    |
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [{ "package": "@lenucksi/agentterm", "options": { "outputFiltering": "warn" } }]
+}
+```
+
+`pty_spawn` accepts a per-call `filterMode` override. The MCP route has no plugin
+options and reads `PTY_OUTPUT_FILTER` from its environment instead. Only a
+top-level `upstream | head|tail` without its own redirection is stripped or
+rejected; control flow, command substitution, byte selection, follow mode and
+streaming producers (`yes`, `tail -f`, `journalctl -f`, ...) are left untouched
+and reported through `warn`.
 
 ### Permissions
 

@@ -32,6 +32,11 @@ From a checkout:
 bun run src/mcp/entry.ts
 ```
 
+The route has no plugin options, so display-filter handling is configured through
+the server's environment: `"env": { "PTY_OUTPUT_FILTER": "warn" }` with `off`,
+`warn`, `strip` (default) or `reject`. `pty_spawn` also accepts a per-call
+`filterMode`.
+
 ## What happens on the first launch
 
 The server connects to the daemon, and starts it if the machine has none. The

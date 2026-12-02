@@ -1,10 +1,46 @@
 import { tool } from '@opencode-ai/plugin'
 import { checkExecutable } from '../command-check.ts'
+import {
+  buildFilterRejection,
+  buildFilterWarning,
+  buildStripNotice,
+  scanSpawnCommand,
+  type DetectedFilter,
+} from '../command-normalize.ts'
+import {
+  OUTPUT_FILTER_MODES,
+  outputFilterMode,
+  parseOutputFilterMode,
+  type OutputFilterMode,
+} from '../filter-mode.ts'
 import { getPtyManager } from '../manager.ts'
 import { checkCommandPermission, checkWorkdirPermission } from '../permissions.ts'
 import { describeError } from '../utils.ts'
 import { getToolRoute, type ToolRoute } from './description.ts'
 import DESCRIPTION from './spawn.txt'
+
+/**
+ * Sessions already warned about a filter, so a chatty model does not get the
+ * same paragraph on every spawn. Keyed by session and filter kind; bounded so a
+ * long-lived process cannot grow it without end.
+ */
+const warnedFilters = new Map<string, Set<string>>()
+
+function shouldWarn(sessionID: string, filters: readonly DetectedFilter[]): boolean {
+  const kinds = [...new Set(filters.map((filter) => filter.kind))].sort().join(',')
+  const existing = warnedFilters.get(sessionID)
+  if (existing !== undefined) {
+    if (existing.has(kinds)) return false
+    existing.add(kinds)
+    return true
+  }
+  warnedFilters.set(sessionID, new Set([kinds]))
+  if (warnedFilters.size > 500) {
+    const oldest = warnedFilters.keys().next().value
+    if (oldest !== undefined) warnedFilters.delete(oldest)
+  }
+  return true
+}
 
 /**
  * Run the spawn and, when it fails, report the cause.
@@ -94,6 +130,14 @@ export const ptySpawn = tool({
       .describe(
         'Run with the PTY line discipline disabled (stty raw -echo). Use for a serial console (e.g. `virsh console`) or any program that wants a `\\r` to stay a `\\r`: cooked mode turns Enter into `\\n` and the program ignores it. Not for shells - it disables echo and line editing. Defaults to false.'
       ),
+    filterMode: tool.schema
+      .string()
+      .optional()
+      .describe(
+        `How to treat display filters (head/tail) inside a shell command: ${OUTPUT_FILTER_MODES.join(
+          ' | '
+        )}. Overrides the plugin option for this spawn. \`strip\` removes a safe filter before running; \`reject\` refuses it; \`warn\` runs it and explains the pty_read alternative; \`off\` disables the check.`
+      ),
   },
   async execute(args, ctx) {
     // The host knows its permission rules per session, so the question carries the
@@ -121,7 +165,45 @@ export const ptySpawn = tool({
     // path to a file without the execute bit otherwise comes back as a live
     // session whose pty helper has already aborted, so the model gets a Bun
     // crash dump in the buffer and a session that claims to be running.
-    const executable = checkExecutable(args.command, args.workdir, {
+    const sessionId = ctx.sessionID
+    const requestedMode = args.filterMode ?? outputFilterMode()
+    const mode: OutputFilterMode =
+      parseOutputFilterMode(requestedMode) ??
+      (() => {
+        throw new Error(
+          `PTY spawn failed: unknown filterMode '${String(requestedMode)}' (expected ${OUTPUT_FILTER_MODES.join(', ')}).`
+        )
+      })()
+    const scan = mode === 'off' ? null : scanSpawnCommand(args.command, args.args ?? [])
+    let spawnCommand = args.command
+    let spawnArgs = args.args
+    let filterNotice: string | null = null
+
+    if (scan !== null && scan.filters.length > 0) {
+      const safe = scan.filters.filter((filter) => filter.safe)
+      if (mode === 'reject' && safe.length > 0) {
+        throw new Error(buildFilterRejection(safe))
+      }
+
+      if (mode === 'strip' && scan.strippedScript !== null && scan.location !== null) {
+        const remaining = scan.filters.filter((filter) => !filter.safe)
+        if (safe.length > 0) {
+          spawnArgs = [...(args.args ?? [])]
+          spawnArgs[scan.location.index] = scan.strippedScript
+          if (shouldWarn(sessionId, safe)) {
+            filterNotice = buildStripNotice(safe, remaining)
+          }
+        } else if (shouldWarn(sessionId, remaining)) {
+          filterNotice = buildFilterWarning(remaining)
+        }
+      } else if (mode === 'warn' && shouldWarn(sessionId, scan.filters)) {
+        filterNotice = buildFilterWarning(scan.filters)
+      } else if (mode === 'strip' && safe.length === 0 && shouldWarn(sessionId, scan.filters)) {
+        filterNotice = buildFilterWarning(scan.filters)
+      }
+    }
+
+    const executable = checkExecutable(spawnCommand, args.workdir, {
       ...process.env,
       ...args.env,
     })
@@ -129,14 +211,13 @@ export const ptySpawn = tool({
       throw new Error(`PTY spawn failed: ${executable.reason}`)
     }
 
-    const sessionId = ctx.sessionID
-    const rendered = [args.command, ...(args.args ?? [])].join(' ')
+    const rendered = [spawnCommand, ...(spawnArgs ?? [])].join(' ')
     const info = await spawnOrExplain(
       rendered,
       async () =>
         await getPtyManager().spawn({
-          command: args.command,
-          args: args.args,
+          command: spawnCommand,
+          args: spawnArgs,
           workdir: args.workdir,
           env: args.env,
           title: args.title,
@@ -173,6 +254,7 @@ export const ptySpawn = tool({
       `Size: ${info.cols}x${info.rows}`,
       `Raw: ${info.raw === true}`,
       `</pty_spawned>`,
+      ...(filterNotice === null ? [] : ['', filterNotice]),
       ...(info.notifyOnExit ? ['', NOTIFY_ON_EXIT_INSTRUCTIONS[getToolRoute()]] : []),
     ].join('\n')
 

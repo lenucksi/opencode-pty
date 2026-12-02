@@ -174,9 +174,12 @@ Environment variables (full table in [`docs/configuration.md`](docs/configuratio
 | `PTY_WEB_PORT`         | `0` (random) | Web UI port               |
 | `PTY_WEB_HOSTNAME`     | `::1`        | Web UI bind host          |
 
-Plugin options (V2): `port`, `hostname`, `autostart`, `retention`. Archive retention
-(`maxSessions`, `maxAgeDays`, `maxBytesPerSession`) is enforced on the shared on-disk
-archive; see `docs/configuration.md`.
+Plugin options (V2): `port`, `hostname`, `autostart`, `daemon`, `stateDir`, `retention`,
+`outputFiltering`. `outputFiltering` is `off`, `warn`, `strip` (default) or `reject`
+and controls display filters such as `| head`/`| tail` in PTY commands; `pty_spawn`
+accepts a per-call `filterMode` override. Archive retention (`maxSessions`,
+`maxAgeDays`, `maxBytesPerSession`) is enforced on the shared on-disk archive; see
+`docs/configuration.md`.
 
 Permissions: the model's `pty_spawn`/`pty_write` calls go through OpenCode's own
 permission system — the same rules and the same prompt the built-in `bash` tool uses.

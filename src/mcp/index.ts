@@ -8,6 +8,7 @@
 
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js'
 
+import { resolveOutputFilterMode, setOutputFilterMode } from '../plugin/pty/filter-mode.ts'
 import { PolicyAuthorizer } from '../plugin/pty/policy-authorizer.ts'
 import { setPermissionAuthorizer } from '../plugin/pty/permissions.ts'
 import { setToolRoute } from '../plugin/pty/tools/description.ts'
@@ -44,6 +45,9 @@ export function installPolicy(): void {
  */
 export function installRoute(): void {
   setToolRoute('mcp')
+  // This route has no plugin options; its only configuration channel is the
+  // environment of the mcpServers entry.
+  setOutputFilterMode(resolveOutputFilterMode(undefined))
 }
 
 /**

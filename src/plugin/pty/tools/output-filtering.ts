@@ -9,8 +9,11 @@
  * with `pty_read` leaves the buffer intact, so both audiences see the same
  * record.
  *
- * Measured across 216 archived sessions on this machine: 114 redirections,
- * 74 greps, 52 heads, 46 tails, 18 `sed -n`. This is not a hypothetical slip.
+ * Measured across 218 archived sessions on this machine: 34 contained a genuine
+ * cut - 24 `| tail` (23 of them `ansible-playbook ... 2>&1 | tail -N`), 5
+ * `| head` and 4 `| grep`; `sed -n` and `tee` did not appear. The earlier
+ * 114/74/52/46/18 figures were wrong: they counted `HEAD` case-insensitively
+ * and every `>` in a heredoc or fd game.
  */
 
 /** The table, shared by the tool descriptions and the embedded skill. */

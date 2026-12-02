@@ -47,6 +47,12 @@ entire output you want at once (e.g. \`ls\`, \`git status\`, a quick \`curl\`).
 
 ${OUTPUT_FILTERING_TEXT}
 
+A safe \`| head\` or \`| tail\` at the end of a top-level pipeline is removed
+before the command starts (the \`Command:\` line shows what ran). Override the
+behaviour for one spawn with \`filterMode: "off" | "warn" | "strip" | "reject"\`:
+\`warn\` runs the filter and explains the alternative, \`reject\` refuses it,
+\`strip\` removes it, \`off\` disables the check.
+
 ## Spawning
 
 \`\`\`

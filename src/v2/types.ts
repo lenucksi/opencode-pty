@@ -1,4 +1,5 @@
 import type { Plugin } from '@opencode/plugin'
+import type { OutputFilterMode } from '../plugin/pty/filter-mode.ts'
 import type { RetentionPolicy } from '../plugin/pty/session-store.ts'
 
 export interface OpencodePtyOptions {
@@ -19,6 +20,16 @@ export interface OpencodePtyOptions {
    * Default is false (started on-demand when slash command is executed).
    */
   autostart?: boolean
+
+  /**
+   * How display filters (`head`/`tail`) inside a PTY shell command are treated.
+   *
+   * `off` runs the command unchanged, `warn` runs it and explains the pty_read
+   * alternative, `strip` removes a safe filter before the spawn, and `reject`
+   * refuses a safe filter before anything runs. Defaults to `strip`; the MCP
+   * route can be configured with `PTY_OUTPUT_FILTER`.
+   */
+  outputFiltering?: OutputFilterMode
 
   /**
    * Delegate PTY sessions to a persistent daemon process so they survive

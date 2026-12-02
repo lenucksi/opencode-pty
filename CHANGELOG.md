@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Display filters in PTY commands are now stripped, warned about or refused.**
+  `outputFiltering` (`off`, `warn`, `strip`, default `strip`, `reject`) and the
+  per-call `pty_spawn({ filterMode })` cover `| head`/`| tail` in a top-level
+  shell pipeline. `unbash` parses the script, so control flow, command
+  substitution, byte selection, follow mode and streaming producers are left
+  untouched. `warn` explains the `pty_read` alternative; `reject` refuses a safe
+  filter before anything runs; `strip` removes it and names what was removed.
+  The MCP route reads `PTY_OUTPUT_FILTER`.
+
+### Fixed
+
+- The archived-session measurement in the output-filtering guidance is corrected:
+  34 of 218 sessions contained a genuine cut (24 `| tail`, 5 `| head`, 4
+  `| grep`), not the earlier 114/74/52/46/18 figures.
+
 ## [1.1.0] - 2026-12-01
 
 ### Added

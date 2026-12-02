@@ -248,6 +248,13 @@ export const TEMPORARY_FRESHNESS_PINS = [
     reason:
       '2.0.3 is a major. opencode 2.3.x bundles a patched 1.9.17 and rewrites plugin imports of solid-js onto its own copy, so our peer floor cannot outrun the host. Recheck when the host moves to solid 2.x.',
   },
+  {
+    names: ['@opentui/core', '@opentui/solid'],
+    version: '0.9.9',
+    expires: '2026-12-15',
+    reason:
+      '@opencode/theme@2.4.3 depends on @opentui/core exactly 0.9.9, and the installed host (opencode 2.4.3) bundles that. 0.9.12 is newer than the host; our dev and peer floor cannot move first. Recheck when the theme package bumps its core dependency.',
+  },
 ] as const
 
 /** Names of the pins still inside their window on `now`. */
