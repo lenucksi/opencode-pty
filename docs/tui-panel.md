@@ -125,6 +125,18 @@ Open it from the command palette or with `/pty-sessions`. It lists this conversa
 processes only, so a conversation that started none says so rather than showing an empty
 box.
 
+![The TUI sidebar with grouped running and finished sessions](media/tui-sidebar.png)
+
+![Inspecting PTY sessions in the panel, fullscreen and send dialog](media/tui-panel-demo.gif)
+
+![The same PTY in the web pane, with the line sent from the TUI](media/web-ui-same-session.png)
+
+![The TUI session panel next to the conversation](media/tui-panel.png)
+
+![A fullscreen PTY in the panel](media/tui-panel-fullscreen.png)
+
+![The send dialog and its effect on the session](media/tui-panel-send.png)
+
 **Three ways out, on purpose.** OpenCode has no key for closing a plugin panel — the
 routes that do close it (switching session, picking a terminal, opening the sidebar) are
 different actions that happen to close it as a side effect. So this panel owes you a way

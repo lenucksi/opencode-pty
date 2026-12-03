@@ -57,6 +57,8 @@ export interface WorkspaceOptions {
   keep?: boolean
   /** Prefix for the temp directory name. */
   label?: string
+  /** Exact workspace directory instead of a fresh temp dir. Must not exist. */
+  root?: string
 }
 
 export interface Workspace {
@@ -284,7 +286,7 @@ export function createWorkspace(options: WorkspaceOptions = {}): Workspace {
 
   const label =
     options.label === undefined ? 'opencode-pty-llm-' : `opencode-pty-llm-${options.label}-`
-  const root = mkdtempSync(join(tmpdir(), label))
+  const root = options.root ?? mkdtempSync(join(tmpdir(), label))
   const warnings: string[] = []
 
   const projectDir = join(root, 'project')

@@ -104,6 +104,10 @@ test('record README demo', async ({ page }) => {
   await waitForTerminalRegex(page, /watch mode active/, undefined, 30_000)
   await page.waitForTimeout(BEAT)
 
+  // The sidebar with three running sessions next to a live log: the "is it
+  // really running?" still the README needs.
+  await page.screenshot({ path: 'docs/media/web-ui-session.png' })
+
   // --- Scene 3: scrollback — the buffer keeps history you can scroll through ---
   await openTerminal(page, 'build')
   await waitForTerminalRegex(page, /watch mode active/, undefined, 15_000)
@@ -187,9 +191,22 @@ test('record README demo', async ({ page }) => {
   await expect(finishedItem).toHaveCount(1, { timeout: 15_000 })
   await page.waitForTimeout(BEAT * 2)
 
-  // --- Scene 8: back to the streaming server session ---
-  await openTerminal(page, 'api')
+  // --- Scene 8: a full-screen program in the same terminal ---
+  // The canned dashboard enters the alternate screen and redraws in place, so
+  // the recording shows the emulator switching buffers rather than a log.
+  await spawnOverWebSocket(BASE_URL, [
+    {
+      description: 'deploy',
+      parentSessionId: 'ses_demo_release',
+      parentAgent: 'deploy',
+      args: ['-u', 'test/e2e/demo-dashboard.py'],
+    },
+  ])
+  await openTerminal(page, 'deploy')
+  await waitForTerminalRegex(page, /agentterm demo/, undefined, 20_000)
   await page.waitForTimeout(BEAT * 2)
+  await page.screenshot({ path: 'docs/media/web-ui-fullscreen.png' })
+  await page.waitForTimeout(BEAT)
 
   // Let the encoder flush a final frame before the recording stops.
   await page.waitForTimeout(500)

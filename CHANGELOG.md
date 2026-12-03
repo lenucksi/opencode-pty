@@ -23,6 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   build, retention, human docs, the model guide and the licence groups.
 - **The OpenCode config examples use the current `plugins` key.** `plugin` is
   deprecated; the installer still reads and preserves an existing `plugin` key.
+- **The README shows the current product.** New captures: an agent run in which a
+  free model spawns a session through the plugin, the sidebar with running
+  sessions, a full-screen program in the same terminal, and the TUI
+  `/pty-settings` page. `bun run capture:agent` records the agent run with an
+  `opencode/*-free` model and no credentials, so it can run in CI; it also shows
+  the TUI sidebar with its grouped sessions, the panel, its fullscreen view and
+  the send dialog with the resulting output; clicking the same session in the web
+  UI shows that output there too. The demo server also supports the shared daemon
+  (`PTY_DAEMON=1`) and publishes an origin record so the TUI can find it.
 
 ### Fixed
 

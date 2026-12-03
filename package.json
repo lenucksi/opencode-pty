@@ -101,6 +101,7 @@
     "secrets:trufflehog": "trufflehog git file://$PWD --results=verified --no-update --no-color --fail",
     "capture:demo": "bun scripts/capture-demo.ts",
     "capture:tui": "bun scripts/capture-tui-settings.ts",
+    "capture:agent": "bun scripts/capture-agent.ts",
     "build:plugin": "tsc -p tsconfig.build.json && bun scripts/copy-tool-texts.ts",
     "build:dev": "bun clean && bun build:plugin && bun run build:licenses && vite build --mode development",
     "build:prod": "bun clean && bun build:plugin && bun run build:version && bun run build:licenses && vite build --mode production",
@@ -115,20 +116,20 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
+    "@opencode/plugin": "2.4.3",
     "@opencode/theme": "2.4.3",
     "@opentui/core": "0.9.9",
     "@opentui/solid": "0.9.9",
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.65.2",
     "@types/bun": "1.4.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
+    "@vitejs/plugin-react": "6.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "solid-js": "1.9.19",
     "typescript": "^7.0.2",
-    "vite": "8.4.0",
-    "@opencode/plugin": "2.4.3"
+    "vite": "8.4.1"
   },
   "peerDependencies": {
     "typescript": "^7.0.2",

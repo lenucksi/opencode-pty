@@ -25,9 +25,7 @@ shape that can be contributed upstream. The plugin id, the daemon socket and the
 directory keep the name `opencode-pty`: renaming them would orphan the archive and the
 sidebar preferences of every existing install.
 
-![agentterm in the browser](docs/media/web-ui-demo.gif)
-
-![agentterm's TUI panel in OpenCode](docs/media/tui-demo.gif)
+![The PTY sidebar, session panel, fullscreen view and send dialog](docs/media/tui-panel-demo.gif)
 
 ## Install
 
@@ -118,6 +116,22 @@ notifications instead of polling — like tmux, but agent-native.
 
 Ask the agent: _"Start `bun run dev` as a background session and tell me when it's ready."_
 It will call `pty_spawn`, wait for `<pty_exited>`/`pty_wait`, and report the URL.
+
+![An agent spawning a PTY session and reporting what it printed](docs/media/web-ui-agent.gif)
+
+That recording is a real run against a free model: the sidebar grows the `api`
+session while the agent works, and the answer comes back with the port the
+process printed.
+
+The recording at the top continues with the human side: the sidebar opens with
+the sessions grouped by conversation, `/pty-sessions` enlarges one into the
+panel, `f3` gives the PTY the whole screen, and `f4` sends
+`hello world from pty entered` to a running session. The web sidebar keeps
+showing every session while this happens; clicking its `console` row shows the
+very same PTY, with the same line, in the web pane before returning to the
+OpenCode tab.
+
+![The same PTY in the web pane, with the line sent from the TUI](docs/media/web-ui-same-session.png)
 
 ## One session, end to end
 
@@ -226,9 +240,19 @@ See `docs/configuration.md`.
 - **Version identity**: `GET /api/server` and the Settings dialog show the build's
   version and the commit it was built from.
 
+![The web UI in action](docs/media/web-ui-demo.gif)
+
+![A running session next to its live output](docs/media/web-ui-session.png)
+
+![A full-screen program in the same terminal](docs/media/web-ui-fullscreen.png)
+
 ![Output filters in the web settings](docs/media/web-ui-settings.png)
 
 ![The TUI settings and help page, shown in the web terminal](docs/media/tui-settings.png)
+
+![The TUI sidebar with grouped running and finished sessions](docs/media/tui-sidebar.png)
+
+![The TUI session panel next to the conversation](docs/media/tui-panel.png)
 
 ## How it works
 
@@ -260,7 +284,8 @@ bun install --force --frozen-lockfile
 bun run test:local   # full quality gate (~15 steps)
 bun run test:llm     # real model, costs tokens
 bun run capture:demo # regenerate docs/media/web-ui-demo.gif
-bun run capture:tui  # regenerate docs/media/tui-settings.png
+bun run capture:tui  # regenerate docs/media/tui-demo.gif and tui-settings.png
+bun run capture:agent # regenerate web-ui-agent.gif and tui-panel-demo.gif (free model)
 ```
 
 See [`docs/development.md`](docs/development.md).

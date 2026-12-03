@@ -4,7 +4,9 @@
 
 This plugin includes a modern React-based web interface for monitoring and interacting with PTY sessions.
 
-![opencode-pty Web UI](docs/media/web-ui-demo.gif)
+![agentterm Web UI](media/web-ui-demo.gif)
+
+![A running session next to its live output](media/web-ui-session.png)
 
 If you instruct the coding agent to run something in background, you have to name it "session",
 i.e. "run xy as a background SESSION".
@@ -131,3 +133,5 @@ not get these: the notices are about the commands of the instance that emitted t
 - **Session Management**: Kill sessions directly from the UI
 - **Settings**: Configure viewport, scrollback and display preferences
 - **Connection Status**: Visual indicator of WebSocket connection status
+
+![A full-screen program in the same terminal](media/web-ui-fullscreen.png)

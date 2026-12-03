@@ -12,7 +12,7 @@
 
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { chromium } from 'playwright'
@@ -27,8 +27,15 @@ const XDG_DATA = join(CACHE_ROOT, 'data')
 const XDG_STATE = join(CACHE_ROOT, 'state')
 const XDG_CACHE = join(CACHE_ROOT, 'cache')
 const XDG_RUNTIME = join(CACHE_ROOT, 'runtime')
-const SHOT = join(ROOT, 'docs', 'media', 'tui-settings.png')
+const MEDIA = join(ROOT, 'docs', 'media')
+const SHOT = join(MEDIA, 'tui-settings.png')
+const GIF = join(MEDIA, 'tui-demo.gif')
+const POSTER = join(MEDIA, 'tui-demo-poster.png')
+const VIDEO_DIR = join(CACHE_ROOT, 'video')
 const WRAPPER = join(homedir(), '.config', 'opencode', 'plugins', 'opencode-pty')
+const TARGET_WIDTH = 960
+const FPS = 12
+const MAX_GIF_BYTES = 3 * 1024 * 1024
 // The Playwright headless shell needs the browser system libraries; this
 // checkout keeps them beside the cache instead of installing them system-wide.
 const PLAYWRIGHT_LIBS = join(homedir(), '.local', 'share', 'playwright-libs', 'usr', 'lib64')
@@ -57,7 +64,16 @@ async function waitForFile(path: string, timeoutMs: number): Promise<string> {
 
 async function prepare(): Promise<void> {
   await rm(CACHE_ROOT, { recursive: true, force: true })
-  for (const dir of [PROJECT, PTY_STATE, XDG_CONFIG, XDG_DATA, XDG_STATE, XDG_CACHE, XDG_RUNTIME]) {
+  for (const dir of [
+    PROJECT,
+    PTY_STATE,
+    XDG_CONFIG,
+    XDG_DATA,
+    XDG_STATE,
+    XDG_CACHE,
+    XDG_RUNTIME,
+    VIDEO_DIR,
+  ]) {
     await mkdir(dir, { recursive: true, mode: 0o700 })
   }
   await mkdir(join(XDG_CONFIG, 'opencode'), { recursive: true, mode: 0o700 })
@@ -128,8 +144,6 @@ async function spawnOpenCode(origin: string): Promise<string> {
       args: ['--standalone', PROJECT],
       workdir: PROJECT,
       description: 'OpenCode TUI',
-      cols: 120,
-      rows: 40,
     })
   )
   socket.close()
@@ -147,7 +161,7 @@ async function spawnOpenCode(origin: string): Promise<string> {
 }
 
 async function screenText(origin: string, id: string): Promise<string> {
-  const response = await fetch(`${origin}/api/sessions/${id}/screen?cols=120&rows=40`)
+  const response = await fetch(`${origin}/api/sessions/${id}/screen`)
   if (!response.ok) return ''
   const body = (await response.json()) as { lines?: string[] }
   return (body.lines ?? []).join('\n')
@@ -178,15 +192,77 @@ async function send(origin: string, id: string, data: string): Promise<void> {
   if (!response.ok) throw new Error(`input failed: ${response.status}`)
 }
 
+function runFfmpeg(args: string[]): Promise<number> {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn('ffmpeg', args, { stdio: 'inherit' })
+    child.on('error', rejectPromise)
+    child.on('exit', (code) => resolvePromise(code ?? 1))
+  })
+}
+
+async function convertToGif(videoPath: string): Promise<void> {
+  const filter = [
+    `fps=${FPS}`,
+    `scale=${TARGET_WIDTH}:-1:flags=lanczos`,
+    'split[s0][s1]',
+    '[s0]palettegen=max_colors=192:stats_mode=diff[p]',
+    '[s1][p]paletteuse=dither=bayer:bayer_scale=4',
+  ].join(',')
+  await mkdir(MEDIA, { recursive: true })
+  await rm(GIF, { force: true })
+  // The first second of the recording is the unstyled page before the CSS and
+  // the WebSocket are up; start just after it.
+  const code = await runFfmpeg([
+    '-y',
+    '-ss',
+    '1.2',
+    '-i',
+    videoPath,
+    '-filter_complex',
+    filter,
+    '-loop',
+    '0',
+    GIF,
+  ])
+  if (code !== 0) throw new Error('ffmpeg GIF conversion failed')
+  const { size } = await stat(GIF)
+  if (size > MAX_GIF_BYTES) {
+    console.warn(`GIF is ${(size / 1024 / 1024).toFixed(2)} MB, above the 3 MB target`)
+  } else {
+    console.log(`GIF is ${(size / 1024 / 1024).toFixed(2)} MB`)
+  }
+}
+
+async function extractPoster(videoPath: string): Promise<void> {
+  await rm(POSTER, { force: true })
+  const code = await runFfmpeg([
+    '-y',
+    '-sseof',
+    '-2',
+    '-i',
+    videoPath,
+    '-frames:v',
+    '1',
+    '-update',
+    '1',
+    '-vf',
+    `scale=${TARGET_WIDTH}:-1:flags=lanczos`,
+    POSTER,
+  ])
+  if (code !== 0) console.warn('Poster extraction failed; the GIF alone will be used')
+}
+
 async function main(): Promise<void> {
   await prepare()
   const server = await startDemoServer()
   const browser = await chromium.launch()
   try {
-    const page = await browser.newPage({
-      viewport: { width: 1600, height: 1000 },
+    const context = await browser.newContext({
+      viewport: { width: 1920, height: 1080 },
       colorScheme: 'dark',
+      recordVideo: { dir: VIDEO_DIR, size: { width: 1920, height: 1080 } },
     })
+    const page = await context.newPage()
     await page.goto(server.origin)
     await page.waitForSelector('.sidebar', { timeout: 20_000 })
 
@@ -206,9 +282,23 @@ async function main(): Promise<void> {
     await waitForScreen(server.origin, id, /Output filtering/, 30_000)
     await page.waitForTimeout(1_000)
 
-    await mkdir(join(ROOT, 'docs', 'media'), { recursive: true })
+    await mkdir(MEDIA, { recursive: true })
     await page.screenshot({ path: SHOT, fullPage: false })
     console.log(`Wrote ${SHOT}`)
+
+    // Keep the page on screen long enough for the recording to show it.
+    await page.waitForTimeout(2_000)
+    const video = page.video()
+    await context.close()
+    const videoPath = video === null ? null : await video.path()
+
+    if (videoPath !== null) {
+      await convertToGif(videoPath)
+      await extractPoster(videoPath)
+      console.log(`Wrote ${GIF}`)
+    } else {
+      console.warn('Playwright produced no video; the screenshot is still usable')
+    }
 
     await fetch(`${server.origin}/api/sessions/${id}/cleanup`, { method: 'DELETE' }).catch(() => {})
   } finally {

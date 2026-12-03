@@ -2,26 +2,41 @@ import { OpencodeClient } from '@opencode-ai/sdk'
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { initManager } from '../../src/plugin/pty/manager.ts'
+import { connectToDaemon, initManager } from '../../src/plugin/pty/manager.ts'
 import { setParentSessionTitleResolver } from '../../src/plugin/pty/parent-session-title.ts'
 import { PTYServer } from '../../src/web/server/server.ts'
 
 /**
  * Server for the README demo recording. Mirrors `test-web-server.ts`, but with
  * fixed parent session titles so the recording is deterministic.
+ *
+ * `PTY_DAEMON=1` switches to the shared daemon, which is what the standalone
+ * web interface uses: a plugin running in another process (a real `opencode`
+ * child) then spawns into the same session list instead of its own.
  */
 
 const DEMO_PARENT_TITLES: Record<string, string> = {
   ses_demo_build: 'Refactor CI pipeline',
   ses_demo_api: 'Ship metrics endpoint',
+  ses_demo_release: 'Release dashboard',
 }
 
-initManager(new OpencodeClient())
-setParentSessionTitleResolver({
-  getTitle: async (sessionID) => DEMO_PARENT_TITLES[sessionID] ?? `Session ${sessionID}`,
-})
+if (process.env.PTY_DAEMON === '1') {
+  await connectToDaemon()
+} else {
+  initManager(new OpencodeClient())
+  setParentSessionTitleResolver({
+    getTitle: async (sessionID) => DEMO_PARENT_TITLES[sessionID] ?? `Session ${sessionID}`,
+  })
+}
 
-const server = await PTYServer.createServer()
+const server = await PTYServer.createServer({
+  // A server without a directory publishes no origin record, and the TUI can
+  // only show its sidebar when it can find one. The capture that hosts an
+  // OpenCode child points this at that child's project; elsewhere the repo root
+  // is still a usable key.
+  directory: process.env.DEMO_PROJECT_DIR ?? process.cwd(),
+})
 
 if (!server.server.url) {
   throw new Error('Server URL not available.')

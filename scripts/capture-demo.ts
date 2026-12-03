@@ -157,7 +157,7 @@ async function buildFilter(fps: number, width: number): Promise<string> {
     `scale=${width}:-1:flags=lanczos`,
     // Ordered palette, then use it: much smaller and cleaner than a raw dump.
     `split[s0][s1]`,
-    `[s0]palettegen=max_colors=192:stats_mode=diff[p]`,
+    `[s0]palettegen=max_colors=160:stats_mode=diff[p]`,
     `[s1][p]paletteuse=dither=bayer:bayer_scale=4`,
   ].join(',')
 }
