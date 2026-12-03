@@ -44,6 +44,29 @@ describe('scanSpawnCommand', () => {
     expect(result.strippedScript).toBe('ansible-playbook site.yml 2>&1')
   })
 
+  it('strips a tail at the end of an && chain with cd, export and env assignments', () => {
+    // The shape an agent actually spawns: the pipeline is nested in an AndOr,
+    // not a top-level Statement.
+    const script =
+      'cd /repo && export TMPDIR=/tmp/x && set -o pipefail && ' +
+      'ANSIBLE_FORCE_COLOR=0 ansible-playbook play.yml 2>&1 | tail -16'
+    const result = scan(script)
+    expect(result.filters).toHaveLength(1)
+    expect(result.filters[0]).toMatchObject({ kind: 'tail', safe: true })
+    expect(result.strippedScript).toBe(
+      'cd /repo && export TMPDIR=/tmp/x && set -o pipefail && ' +
+        'ANSIBLE_FORCE_COLOR=0 ansible-playbook play.yml 2>&1'
+    )
+  })
+
+  it('leaves a filter whose exit status drives a following command', () => {
+    const result = scan('ansible-playbook play.yml 2>&1 | tail -16 && echo next')
+    expect(result.filters).toHaveLength(1)
+    expect(result.filters[0]?.safe).toBe(false)
+    expect(result.filters[0]?.reason).toContain('following command')
+    expect(result.strippedScript).toBeNull()
+  })
+
   it('strips several statements in one script', () => {
     const result = scan('git status | head -5; git log | tail -3')
     expect(result.filters).toHaveLength(2)

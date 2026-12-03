@@ -159,7 +159,8 @@ before the human watching the session can see it. The plugin can handle that:
 
 - `off` runs the command exactly as written;
 - `warn` runs it and explains the `pty_read` alternative;
-- `strip` removes a safe top-level `| head`/`| tail` before the spawn (default);
+- `strip` removes a safe `| head`/`| tail` before the spawn, including the last
+  command of an `&&` chain (default);
 - `reject` refuses a safe filter before anything runs.
 
 ```json
@@ -168,9 +169,9 @@ before the human watching the session can see it. The plugin can handle that:
 
 `pty_spawn` accepts a per-call `filterMode` override, and the MCP route reads
 `PTY_OUTPUT_FILTER`. The web Settings dialog and the TUI `/pty-settings` page
-expose the same switch. Only a simple top-level pipeline is touched; control
-flow, command substitution, byte/follow flags and streaming producers such as
-`yes` or `tail -f` are left alone and reported instead.
+expose the same switch. Only a filter whose output reaches the terminal is
+touched; control flow, command substitution, byte/follow flags and streaming
+producers such as `yes` or `tail -f` are left alone and reported instead.
 
 ## Why this over the alternatives
 

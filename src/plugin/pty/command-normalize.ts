@@ -8,11 +8,20 @@
  *
  * The parser is `unbash`, not a regex, because the filter may sit inside
  * quotes, a heredoc, a command substitution or a control-flow condition. Only a
- * top-level `upstream | head|tail` with no redirect on the filter itself is
- * touched. Everything else is reported and left exactly as the model wrote it.
+ * `upstream | head|tail` whose output reaches the terminal with no redirect on
+ * the filter itself is touched — including the last link of an `&&`/`||` chain.
+ * A filter whose exit status drives a following command is left alone. Everything
+ * else is reported and left exactly as the model wrote it.
  */
 
-import { parse, type Command, type ParsedScript, type Pipeline, type Statement } from 'unbash'
+import {
+  parse,
+  type AndOr,
+  type Command,
+  type ParsedScript,
+  type Pipeline,
+  type Statement,
+} from 'unbash'
 
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ash', 'ksh'])
 
@@ -124,9 +133,14 @@ function unsafeReason(
   statement: Statement,
   pipeline: Pipeline,
   first: Command,
-  last: Command
+  last: Command,
+  following: number
 ): string | null {
   if (statement.background === true) return 'the pipeline runs in the background'
+  // A pipeline in an && / || chain also hands its exit status to the next link.
+  // `tail` usually succeeds where its upstream failed, so removing it can flip
+  // that branch; the last link has no branch left to change.
+  if (following > 0) return 'the pipeline status drives a following command'
   if (pipeline.prefixes.length > 0) return 'the pipeline is negated or timed'
   if (pipeline.operators.length !== 1 || pipeline.operators[0] !== '|') {
     return 'the pipeline merges stderr'
@@ -137,10 +151,39 @@ function unsafeReason(
   return null
 }
 
-function detect(statement: Statement, script: string): DetectedFilter | null {
-  if (statement.type !== 'Statement') return null
-  if (statement.command.type !== 'Pipeline') return null
-  const pipeline = statement.command
+interface PipelineSite {
+  pipeline: Pipeline
+  /** Links left in an && / || chain after this pipeline; 0 for a lone one. */
+  following: number
+}
+
+/**
+ * The pipelines whose output still reaches the terminal. An `&&`/`||` chain is
+ * one Statement in unbash, so the common `cd … && … && cmd | tail` shape hides
+ * its pipeline one level down. Compound commands (if/while/subshell) and
+ * substitutions are deliberately NOT walked: a filter there is not a filter on
+ * this session's output.
+ */
+function pipelinesIn(command: Statement['command']): PipelineSite[] {
+  if (command.type === 'Pipeline') return [{ pipeline: command, following: 0 }]
+  if (command.type !== 'AndOr') return []
+  const chain: AndOr = command
+  const sites: PipelineSite[] = []
+  for (let index = 0; index < chain.commands.length; index += 1) {
+    const link = chain.commands[index]
+    if (link?.type === 'Pipeline') {
+      sites.push({ pipeline: link, following: chain.commands.length - index - 1 })
+    }
+  }
+  return sites
+}
+
+function detectPipeline(
+  pipeline: Pipeline,
+  script: string,
+  statement: Statement,
+  following: number
+): DetectedFilter | null {
   if (pipeline.commands.length !== 2) return null
   const first = pipeline.commands[0]
   const last = pipeline.commands[1]
@@ -153,7 +196,7 @@ function detect(statement: Statement, script: string): DetectedFilter | null {
   const fragment = script.slice(start, end)
   if (!/^\s*\|/.test(fragment)) return null
 
-  const reason = unsafeReason(statement, pipeline, first, last)
+  const reason = unsafeReason(statement, pipeline, first, last, following)
   return {
     kind: name,
     text: fragment.trim(),
@@ -163,7 +206,7 @@ function detect(statement: Statement, script: string): DetectedFilter | null {
   }
 }
 
-/** Parse a shell command and find top-level head/tail stages. */
+/** Parse a shell command and find head/tail stages whose output reaches the terminal. */
 export function scanSpawnCommand(command: string, args: readonly string[]): FilterScan {
   const location = findShellScript(command, args)
   if (location === null) return { location: null, filters: [], strippedScript: null }
@@ -181,13 +224,15 @@ export function scanSpawnCommand(command: string, args: readonly string[]): Filt
   const filters: DetectedFilter[] = []
   const ranges: Array<{ start: number; end: number }> = []
   for (const statement of script.commands) {
-    const filter = detect(statement, location.script)
-    if (filter === null) continue
-    filters.push(filter)
-    if (!filter.safe || statement.command.type !== 'Pipeline') continue
-    const first = statement.command.commands[0]
-    if (first?.type !== 'Command') continue
-    ranges.push({ start: first.end, end: statement.command.end })
+    for (const site of pipelinesIn(statement.command)) {
+      const filter = detectPipeline(site.pipeline, location.script, statement, site.following)
+      if (filter === null) continue
+      filters.push(filter)
+      if (!filter.safe) continue
+      const first = site.pipeline.commands[0]
+      if (first?.type !== 'Command') continue
+      ranges.push({ start: first.end, end: site.pipeline.end })
+    }
   }
 
   let strippedScript: string | null = null

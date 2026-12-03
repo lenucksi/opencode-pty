@@ -35,8 +35,9 @@ what the plugin does about that:
 
 `pty_spawn` accepts a per-call `filterMode` override. The MCP route has no plugin
 options and reads `PTY_OUTPUT_FILTER` from its environment instead. Only a
-top-level `upstream | head|tail` without its own redirection is stripped or
-rejected; control flow, command substitution, byte selection, follow mode and
+top-level `upstream | head|tail` or the last link of an `&&`/`||` chain, as long
+as it has no redirection of its own and no following command depends on its exit
+status; control flow, command substitution, byte selection, follow mode and
 streaming producers (`yes`, `tail -f`, `journalctl -f`, ...) are left untouched
 and reported through `warn`.
 

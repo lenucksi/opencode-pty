@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The output-filter scan now sees `| head`/`| tail` inside an `&&`/`||` chain
+  (e.g. `cd … && ansible-playbook … 2>&1 | tail -16`). A filter whose exit status
+  drives a following command is still left alone.
+
 ## [1.2.1] - 2026-12-03
 
 ### Added
