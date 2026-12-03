@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checks that a plain background request reaches `pty_spawn` without naming PTY
   tools.
 
+### Fixed
+
+- The LLM harness default is now `opencode/iceman-free`; the old default left the
+  model catalogue and every run died with `provider.no-route`. A survey of the
+  free models is recorded in `AGENTS.md`.
+
 ## [1.2.0] - 2026-12-03
 
 ### Added
