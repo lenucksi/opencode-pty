@@ -6,7 +6,7 @@
   "minimumReleaseAge": "1 day",
   "timezone": "Etc/UTC",
   "labels": ["dependencies"],
-  "dependencyDashboard": true,
+  "dependencyDashboard": { "enabled": true },
   "prConcurrentLimit": 6,
   "prHourlyLimit": 3,
   "branchConcurrentLimit": 10,
