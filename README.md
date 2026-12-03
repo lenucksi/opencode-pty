@@ -18,7 +18,7 @@ run dev servers, watchers, REPLs and TUIs in the background, send them input, re
 their output on demand, and get notified when they exit. Multiple sessions, real
 terminal emulation, a web UI and a TUI panel.
 
-**Status:** actively maintained on `local/modernized` (1.2.0), published as
+**Status:** actively maintained on `local/modernized` (1.2.1), published as
 `@lenucksi/agentterm`. Fork of
 [shekohex/opencode-pty](https://github.com/shekohex/opencode-pty); features are kept in a
 shape that can be contributed upstream. The plugin id, the daemon socket and the state
@@ -222,7 +222,7 @@ See `docs/configuration.md`.
 
 ## Status, versioning, upgrade
 
-- **Status**: actively maintained on `local/modernized` (1.2.0). Fork of
+- **Status**: actively maintained on `local/modernized` (1.2.1). Fork of
   [shekohex/opencode-pty](https://github.com/shekohex/opencode-pty); features are kept in a
   shape that can be contributed upstream.
 - **Versioning**: SemVer. Breaking changes get a major bump.
