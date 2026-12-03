@@ -1,6 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended", ":semanticCommits", ":configMigration"],
+  "forkProcessing": "enabled",
   "schedule": ["every 2 day"],
   "minimumReleaseAge": "1 day",
   "timezone": "Etc/UTC",
