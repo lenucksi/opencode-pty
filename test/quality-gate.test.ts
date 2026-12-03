@@ -14,6 +14,7 @@ import {
   outdatedRowName,
   outdatedRowTarget,
   parseOutdatedDependencies,
+  registryPackagePath,
   validateBunToolchain,
 } from '../scripts/quality/dependencies.ts'
 import { SOCKET_SCAN_COMMAND } from '../scripts/quality/local-gate.ts'
@@ -200,6 +201,12 @@ describe('local quality gate helpers', () => {
       expect(isOutdatedRowNoise('| vite | 8.3.0 | 8.3.1 | 8.4.0 |')).toBe(false)
       // A dependency whose name merely starts with "package" is a dependency.
       expect(isOutdatedRowNoise('| package-json | 1.0.0 | 1.0.1 | 1.0.1 |')).toBe(false)
+    })
+
+    test('escapes every slash in a registry package name', () => {
+      expect(registryPackagePath('vite')).toBe('vite')
+      expect(registryPackagePath('@types/react')).toBe('@types%2freact')
+      expect(registryPackagePath('@scope/pkg/sub')).toBe('@scope%2fpkg%2fsub')
     })
 
     test('reads the version a range would move to', () => {

@@ -174,6 +174,11 @@ export function outdatedRowTarget(row: string): string {
   return ''
 }
 
+/** Encode every slash, not just the first: package names are URL path segments. */
+export function registryPackagePath(name: string): string {
+  return name.replaceAll('/', '%2f')
+}
+
 /** When `version` of `name` was published, or null if unknown. */
 async function registryPublishTime(name: string, version: string): Promise<number | null> {
   const wanted = version
@@ -181,7 +186,7 @@ async function registryPublishTime(name: string, version: string): Promise<numbe
   try {
     // Bounded, because this runs inside a quality gate with its own budget: an
     // unbounded fetch that hangs would spend it here rather than on a check.
-    const response = await fetch(`https://registry.npmjs.org/${name.replace('/', '%2f')}`, {
+    const response = await fetch(`https://registry.npmjs.org/${registryPackagePath(name)}`, {
       signal: AbortSignal.timeout(REGISTRY_TIMEOUT_MS),
     })
     if (!response.ok) return null
