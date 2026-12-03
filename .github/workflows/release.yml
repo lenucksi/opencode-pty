@@ -110,7 +110,7 @@ jobs:
             printf '%s\n' '```json'
             printf '%s\n' '{'
             printf '%s\n' '  "$schema": "https://opencode.ai/config.json",'
-            printf '%s\n' '  "plugin": ["opencode-pty"]'
+            printf '%s\n' '  "plugins": [{ "package": "@lenucksi/agentterm" }]'
             printf '%s\n' '}'
             printf '%s\n' '```'
             echo ""
@@ -119,7 +119,7 @@ jobs:
             echo "To get the latest version:"
             echo ""
             printf '%s\n' '```bash'
-            printf '%s\n' 'rm -rf ~/.cache/opencode/node_modules/opencode-pty'
+            printf '%s\n' 'rm -rf ~/.cache/opencode/packages/@lenucksi/agentterm'
             printf '%s\n' 'opencode'
             printf '%s\n' '```'
           } >"$BODY_FILE"
