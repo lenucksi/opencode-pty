@@ -10,6 +10,7 @@ import { V2SessionNotifier } from './notifier.ts'
 import { announceRestart } from './restart-announce.ts'
 import { notifyUser, PtyServerRpc, serverOrigin, setNoticeEmitter } from './rpc.ts'
 import { registerUsageSkill } from './skill.ts'
+import { addPtySystemHint } from './system-hint.ts'
 import { registerV2Tools } from './tools.ts'
 import { define, type OpencodePtyOptions, type PluginContextV2, type PluginV2 } from './types.ts'
 
@@ -17,6 +18,7 @@ export * from './commands.ts'
 export * from './notifier.ts'
 export * from './rpc.ts'
 export * from './skill.ts'
+export * from './system-hint.ts'
 export * from './tools.ts'
 export * from './types.ts'
 
@@ -169,6 +171,18 @@ export const Plugin: PluginV2 = define({
       await runRegistration('skill', () =>
         skillDomain.transform((draft) => {
           registerUsageSkill(draft)
+        })
+      )
+    }
+
+    // The routing rule travels in the system prompt, not in a config file: a
+    // plugin cannot edit opencode.json, and agent.system would REPLACE the
+    // provider's base prompt. A context hook appends one text part per request.
+    const sessionHook = sessionDomain?.hook
+    if (typeof sessionHook === 'function') {
+      await runRegistration('session.hook.context', () =>
+        sessionHook('context', (event) => {
+          addPtySystemHint(event.system)
         })
       )
     }

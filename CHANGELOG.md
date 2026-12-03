@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The long-running vs one-off rule now rides in the system prompt.** A V2
+  `context` hook appends a short hint to every model request: use `pty_*` for
+  work that keeps running or that the human should be able to follow live (dev
+  servers, Ansible, builds, test suites, migrations, REPLs), bash only for short
+  one-offs, and load the `pty-usage` skill for the full reference. A new LLM case
+  checks that a plain background request reaches `pty_spawn` without naming PTY
+  tools.
+
 ## [1.2.0] - 2026-12-03
 
 ### Added

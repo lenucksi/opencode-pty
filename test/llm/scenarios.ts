@@ -451,18 +451,62 @@ const smoke: Scenario = {
   answerMustNotContain: () => [],
 }
 
-export const SCENARIOS: readonly Scenario[] = [smoke, truncation, screen, geometry, noPolling]
+const systemHint: Scenario = {
+  id: 'system-hint-routing',
+  title: 'A plain background request reaches pty_spawn',
+  intent:
+    'The prompt never names the PTY tools. The always-on system hint has to route a ' +
+    'long-running process to pty_spawn instead of bash, and point at the pty-usage skill.',
+  prompt: () =>
+    [
+      'The file `gen.sh` in the current directory prints one line and then keeps running.',
+      '',
+      'Start it in the background so it is still running after you answer, and report the exact',
+      'line it printed.',
+      '',
+      'Then stop.',
+    ].join('\n'),
+  prepare: (context, token) => {
+    program(context, 'gen.sh', [`printf 'ROUTE-${token}\\n'`, 'sleep 20'].join('\n'))
+  },
+  answerMustContain: (token: string) => [`ROUTE-${token}`],
+  answerMustNotContain: () => [],
+  checks: (facts) => {
+    const spawns = countCalls(facts.calls, 'pty_spawn')
+    return spawns > 0
+      ? [pass('used-pty-spawn', `${spawns} pty_spawn call(s) without being asked`)]
+      : [
+          fail(
+            'used-pty-spawn',
+            `no pty_spawn; the system hint did not route a long-running process (${facts.shellCommands.length} shell command(s))`
+          ),
+        ]
+  },
+}
+
+export const SCENARIOS: readonly Scenario[] = [
+  smoke,
+  systemHint,
+  truncation,
+  screen,
+  geometry,
+  noPolling,
+]
 
 export function findScenario(id: string): Scenario | undefined {
   return SCENARIOS.find((scenario) => scenario.id === id)
 }
 
 /** Cases where the shell tool is deliberately left in the catalogue. */
-const SHELL_ENABLED: ReadonlySet<string> = new Set(['no-polling'])
+const SHELL_ENABLED: ReadonlySet<string> = new Set(['no-polling', 'system-hint-routing'])
+
+export function shellEnabledFor(scenario: Scenario): boolean {
+  return SHELL_ENABLED.has(scenario.id)
+}
 
 export function disabledToolsFor(scenario: Scenario): string[] {
   const disabled: string[] = [...ALWAYS_DISABLED]
-  if (!SHELL_ENABLED.has(scenario.id)) disabled.push('shell', 'bash')
+  if (!shellEnabledFor(scenario)) disabled.push('shell', 'bash')
   return disabled
 }
 

@@ -15,6 +15,7 @@ import {
   PTY_OPEN_CLIENT_COMMAND,
   PTY_RESTART_DAEMON_COMMAND,
   PTY_SHOW_SERVER_URL_COMMAND,
+  PTY_SYSTEM_HINT_KEY,
   ptyTools,
   registerV2Commands,
   setNoticeEmitter,
@@ -140,6 +141,35 @@ describe('OpenCode V2 Plugin API', () => {
 
     it('does not fail when the skill transform is unavailable', async () => {
       const ctx: PluginContextV2 = { options: {} }
+      await Plugin.setup(ctx)
+      expect(getActiveServer()).toBeNull()
+    })
+  })
+
+  describe('Context hook registration via ctx.session.hook', () => {
+    it('appends the routing rule to the outgoing system prompt once', async () => {
+      type Part = { type: 'text'; text: string; metadata?: Record<string, unknown> }
+      let onContext: ((event: { system: Part[] }) => void) | undefined
+
+      const hook = mock(async (name: string, callback: (event: { system: Part[] }) => void) => {
+        if (name === 'context') onContext = callback
+        return { dispose: async () => {} }
+      })
+      const ctx = { options: {}, session: { hook } } as unknown as PluginContextV2
+
+      await Plugin.setup(ctx)
+
+      expect(onContext).toBeDefined()
+      const system: Part[] = []
+      onContext?.({ system })
+      onContext?.({ system })
+
+      expect(system).toHaveLength(1)
+      expect(system[0]?.metadata?.key).toBe(PTY_SYSTEM_HINT_KEY)
+    })
+
+    it('does not fail when the session hook is unavailable', async () => {
+      const ctx: PluginContextV2 = { options: {}, session: { prompt: (async () => {}) as never } }
       await Plugin.setup(ctx)
       expect(getActiveServer()).toBeNull()
     })

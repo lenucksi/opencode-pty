@@ -47,7 +47,13 @@ import {
   runOnce,
   selectScenarios,
 } from './llm/run.ts'
-import { disabledToolsFor, findScenario, SCENARIOS, type Scenario } from './llm/scenarios.ts'
+import {
+  disabledToolsFor,
+  findScenario,
+  SCENARIOS,
+  shellEnabledFor,
+  type Scenario,
+} from './llm/scenarios.ts'
 import {
   AUTH_DB_ENV,
   assertPluginBuilt,
@@ -712,7 +718,7 @@ describe('scenarios', () => {
   it('only leaves the shell tool in reach where the anti-pattern needs it', () => {
     for (const scenario of SCENARIOS) {
       const disabled = disabledToolsFor(scenario)
-      if (scenario.id === 'no-polling') {
+      if (shellEnabledFor(scenario)) {
         expect(disabled).not.toContain('shell')
       } else {
         expect(disabled).toContain('shell')

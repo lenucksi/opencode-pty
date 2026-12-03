@@ -209,6 +209,8 @@ export interface PluginContextV2 {
     readonly prompt: Plugin.Context['session']['prompt']
     /** Resolves the session title, which the sidebar uses as the group label. */
     readonly get?: Plugin.Context['session']['get']
+    /** Registers request hooks, including the outgoing system-prompt `context` hook. */
+    readonly hook?: Plugin.Context['session']['hook']
   }
   /**
    * The host's RPC domain, when the build has one.
