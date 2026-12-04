@@ -105,6 +105,7 @@
     "build:plugin": "tsc -p tsconfig.build.json && bun scripts/copy-tool-texts.ts",
     "build:dev": "bun clean && bun build:plugin && bun run build:licenses && vite build --mode development",
     "build:prod": "bun clean && bun build:plugin && bun run build:version && bun run build:licenses && vite build --mode production",
+    "build:mcp-bin": "bun build --compile src/mcp/entry.ts --outfile dist/bin/agentterm-mcp",
     "prepack": "bun build:prod",
     "clean": "rm -rf dist playwright-report test-results",
     "lint": "biome lint .",
@@ -115,11 +116,11 @@
     "build:licenses": "bun scripts/licenses.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
-    "@opencode/plugin": "2.4.3",
-    "@opencode/theme": "2.4.3",
-    "@opentui/core": "0.9.9",
-    "@opentui/solid": "0.9.9",
+    "@biomejs/biome": "2.6.10",
+    "@opencode/plugin": "2.4.4",
+    "@opencode/theme": "2.4.4",
+    "@opentui/core": "0.9.12",
+    "@opentui/solid": "0.9.12",
     "@playwright/test": "1.65.2",
     "@types/bun": "1.4.5",
     "@types/react": "^19.3.3",
@@ -133,9 +134,9 @@
   },
   "peerDependencies": {
     "typescript": "^7.0.2",
-    "@opencode/theme": ">=2.4.3",
-    "@opentui/core": ">=0.9.9",
-    "@opentui/solid": ">=0.9.9",
+    "@opencode/theme": ">=2.4.4",
+    "@opentui/core": ">=0.9.12",
+    "@opentui/solid": ">=0.9.12",
     "solid-js": ">=1.9.19"
   },
   "engines": {
@@ -146,7 +147,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@opencode-ai/plugin": "1.19.6",
     "@opencode-ai/sdk": "1.19.6",
-    "@opencode/plugin": "2.4.3",
+    "@opencode/plugin": "2.4.4",
     "bun-pty": "^0.6.2",
     "ghostty-web": "github:anomalyco/ghostty-web#6e24d040458ddd7aae81572fe2901deec32f9fe7",
     "open": "^11.0.4",

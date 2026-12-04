@@ -216,13 +216,48 @@ export async function startDaemon(options: {
   }
 }
 
+/**
+ * The daemon's argv for a client that cannot point at a source tree.
+ *
+ * A compiled binary has no `dist/src/daemon/index.js` beside it; the only
+ * program it can run is itself. The MCP binary sets PTY_DAEMON_SELF and answers
+ * `--daemon` by importing the daemon module. Everything else keeps using the
+ * built (or source) daemon entry with `bun`.
+ */
+export function daemonArgv(options: {
+  readonly daemonBin: string
+  readonly socketPath: string
+  readonly stateDir: string
+}): string[] {
+  if (process.env.PTY_DAEMON_SELF === '1') {
+    return [
+      'setsid',
+      process.execPath,
+      '--daemon',
+      '--socket',
+      options.socketPath,
+      '--state-dir',
+      options.stateDir,
+    ]
+  }
+  return [
+    'setsid',
+    'bun',
+    options.daemonBin,
+    '--socket',
+    options.socketPath,
+    '--state-dir',
+    options.stateDir,
+  ]
+}
+
 async function spawnDaemon(options: {
   readonly daemonBin: string
   readonly socketPath: string
   readonly stateDir: string
   readonly timeoutMs: number
 }): Promise<void> {
-  const { daemonBin, socketPath, stateDir } = options
+  const { socketPath, stateDir } = options
   const logPath = daemonLogPath()
   // No shell: the paths are arguments, not text to be re-parsed. `setsid` is what
   // detaches the daemon from this host's session so it outlives it; `nohup` is not
@@ -231,18 +266,15 @@ async function spawnDaemon(options: {
   mkdirSync(dirname(logPath), { recursive: true, mode: 0o700 })
   const logFd = openSync(logPath, 'a', 0o600)
   try {
-    const child = Bun.spawn(
-      ['setsid', 'bun', daemonBin, '--socket', socketPath, '--state-dir', stateDir],
-      {
-        stdin: 'ignore',
-        stdout: logFd,
-        stderr: logFd,
-        // The environment the client HAS, passed on: a child does not inherit a
-        // runtime change to `process.env`, and the daemon logs where the client
-        // says it logs - the two have to agree on that path.
-        env: { ...process.env },
-      }
-    )
+    const child = Bun.spawn(daemonArgv({ daemonBin: options.daemonBin, socketPath, stateDir }), {
+      stdin: 'ignore',
+      stdout: logFd,
+      stderr: logFd,
+      // The environment the client HAS, passed on: a child does not inherit a
+      // runtime change to `process.env`, and the daemon logs where the client
+      // says it logs - the two have to agree on that path.
+      env: { ...process.env },
+    })
     child.unref()
   } finally {
     closeSync(logFd)

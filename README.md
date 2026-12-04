@@ -62,6 +62,14 @@ session the OpenCode plugin lists. The texts, the permission gate and the comple
 signal are the route's own: see [`docs/mcp.md`](docs/mcp.md). The web interface is
 also a binary of its own (`bunx -p @lenucksi/agentterm agentterm-web`) for a human who wants to watch.
 
+Without Bun at runtime, build a single Linux executable from the checkout and point
+the harness at it directly — the binary starts its daemon from itself:
+
+```bash
+bun run build:mcp-bin   # dist/bin/agentterm-mcp
+claude mcp add --scope local pty -- /abs/path/dist/bin/agentterm-mcp
+```
+
 ## Why agentterm?
 
 tmux is built for a human attached to a terminal. agentterm is built for a model that

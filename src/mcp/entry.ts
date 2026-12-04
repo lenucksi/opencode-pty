@@ -69,9 +69,17 @@ export function runInstall(argv: readonly string[]): number {
  * The daemon is connected first: a tool call that finds no daemon would start one
  * per call, and the sessions would not be shared with the other routes.
  */
+/**
+ * A compiled binary has no source tree to hand the daemon: `bun <entry>` cannot
+ * work once the package is a single executable. Bun puts its bundled modules
+ * under `/$bunfs/`, which is a reliable runtime marker for that case.
+ */
+const compiledBinary = import.meta.url.includes('/$bunfs/')
+
 export async function main(): Promise<void> {
   installRoute()
   installPolicy()
+  if (compiledBinary) process.env.PTY_DAEMON_SELF = '1'
   const server = createMcpServer()
   installWaitPolicy(server)
   await connectToDaemon()
@@ -81,7 +89,11 @@ export async function main(): Promise<void> {
 
 // The entry is a module with a side effect only when it is the program being run:
 // the harness starts it, and the tests import the library instead.
-if (import.meta.main) {
+// A self-spawned daemon comes back through this binary with --daemon; the
+// daemon module has import-time side effects, so it is loaded ONLY here.
+if (compiledBinary && process.argv.includes('--daemon')) {
+  await import('../daemon/index.ts')
+} else if (import.meta.main) {
   const argv = process.argv.slice(2)
   if (argv[0] === 'install') {
     process.exit(runInstall(argv.slice(1)))

@@ -2,7 +2,7 @@
 
 The PTY tools for a harness that speaks **MCP** instead of OpenCode's plugin API.
 Claude Code, Codex and anything else that can launch an MCP server get the same
-eight tools, the same daemon and the same sessions an OpenCode instance would
+nine tools, the same daemon and the same sessions an OpenCode instance would
 have.
 
 ## Starting it
@@ -31,6 +31,18 @@ From a checkout:
 ```bash
 bun run src/mcp/entry.ts
 ```
+
+For a harness without Bun, compile a single Linux executable:
+
+```bash
+bun run build:mcp-bin      # dist/bin/agentterm-mcp
+claude mcp add --scope local pty -- /abs/path/dist/bin/agentterm-mcp
+```
+
+The compiled server has no source tree to hand the daemon, so it starts its own
+daemon as `agentterm-mcp --daemon`. Everything else is unchanged: same socket,
+same archive, same shared sessions with the OpenCode plugin and the web UI.
+Rebuild the binary after a code change and per target platform (linux-x64 here).
 
 The route has no plugin options, so display-filter handling is configured through
 the server's environment: `"env": { "PTY_OUTPUT_FILTER": "warn" }` with `off`,

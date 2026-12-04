@@ -14,7 +14,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { socketPollDelay, waitForSocket } from '../src/client/daemon-start.ts'
+import { daemonArgv, socketPollDelay, waitForSocket } from '../src/client/daemon-start.ts'
 
 const dirs: string[] = []
 
@@ -26,6 +26,33 @@ function caseDir(): string {
 
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+describe('daemonArgv', () => {
+  afterEach(() => {
+    delete process.env.PTY_DAEMON_SELF
+  })
+
+  it('uses bun and the built entry for the normal route', () => {
+    expect(
+      daemonArgv({ daemonBin: '/pkg/dist/src/daemon/index.js', socketPath: '/s', stateDir: '/d' })
+    ).toEqual([
+      'setsid',
+      'bun',
+      '/pkg/dist/src/daemon/index.js',
+      '--socket',
+      '/s',
+      '--state-dir',
+      '/d',
+    ])
+  })
+
+  it('uses its own executable with --daemon for a compiled client', () => {
+    process.env.PTY_DAEMON_SELF = '1'
+    expect(
+      daemonArgv({ daemonBin: '/does/not/exist.ts', socketPath: '/s', stateDir: '/d' })
+    ).toEqual(['setsid', process.execPath, '--daemon', '--socket', '/s', '--state-dir', '/d'])
+  })
 })
 
 describe('socketPollDelay', () => {

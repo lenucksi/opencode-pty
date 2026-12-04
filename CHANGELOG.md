@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A single-file MCP executable for Linux.** `bun run build:mcp-bin` compiles the
+  MCP server and its Bun runtime into `dist/bin/agentterm-mcp`; a harness can point
+  at the binary directly without Bun, a checkout or `node_modules` in its command.
+  bun-pty embeds the platform's native library and ghostty-web embeds its WASM, so
+  the binary is self-contained.
+
 ### Fixed
 
 - The output-filter scan now sees `| head`/`| tail` inside an `&&`/`||` chain
