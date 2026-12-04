@@ -3,10 +3,13 @@ import { extname, join, resolve } from 'node:path'
 import { ASSET_CONTENT_TYPES } from '../../shared/constants.ts'
 import { SECURITY_HEADERS } from './security-headers.ts'
 
-// Resolve project root regardless of whether we're running from source or dist/
+// A compiled binary carries the web assets inside itself, at its module root
+// (Bun strips the leading path segment of --asset). A source/dist install reads
+// them from the build output beside the package.
+const compiled = import.meta.url.includes('/$bunfs/')
 const MODULE_DIR = resolve(import.meta.dir, '../../../..')
 const PROJECT_ROOT = MODULE_DIR.replace(/[\\/]dist$/, '')
-const STATIC_DIR = join(PROJECT_ROOT, 'dist/web')
+const STATIC_DIR = compiled ? join(import.meta.dir, 'web') : join(PROJECT_ROOT, 'dist/web')
 const INDEX_HTML = join(STATIC_DIR, 'index.html')
 
 /** Content-hashed build output: safe to cache forever. */

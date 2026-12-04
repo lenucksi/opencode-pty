@@ -140,6 +140,16 @@ describe('the permission policy', () => {
       await expect(strict.checkCommand('ls', [])).rejects.toThrow('denied by the permission policy')
     })
 
+    it('allows the harness project directory without a rule', async () => {
+      const authorizer = new PolicyAuthorizer({
+        rules: [],
+        defaultEffect: 'deny',
+        projectDirectory: '/repo/project',
+      })
+      await expect(authorizer.checkWorkdir('/repo/project/sub')).resolves.toBeUndefined()
+      await expect(authorizer.checkWorkdir('/elsewhere')).rejects.toThrow('external_directory')
+    })
+
     it('checks a working directory outside the project under its own action', async () => {
       const authorizer = new PolicyAuthorizer({
         rules: [{ action: 'external_directory', resource: '*', effect: 'deny' }],

@@ -54,6 +54,7 @@ export function policyAuthorizerOptions(projectDirectory: string = process.cwd()
   rules: readonly PolicyRule[]
   defaultEffect: 'deny'
   diagnosis: string
+  projectDirectory: string
 } {
   const paths = [...policyConfigPaths(projectDirectory), policyFilePath()]
   return {
@@ -63,6 +64,7 @@ export function policyAuthorizerOptions(projectDirectory: string = process.cwd()
       ...policyFromEnv(),
     ],
     defaultEffect: 'deny',
+    projectDirectory,
     diagnosis:
       `cwd: ${projectDirectory}; policy files: ${paths.join(', ')}; ` +
       `set PTY_PERMISSION='{"bash":{"*":"allow"}}' in the mcpServers env block to allow commands`,

@@ -8,6 +8,8 @@
  * without an OpenCode can enforce the same policy.
  */
 
+import { isAbsolute, relative, resolve } from 'node:path'
+
 import type { PermissionAuthorizer, PermissionSubject } from '../../adapters/types.ts'
 import { logPtyEvent } from './plugin-log.ts'
 import {
@@ -46,11 +48,13 @@ export class PolicyAuthorizer implements PermissionAuthorizer {
   private readonly rules: readonly PolicyRule[]
   private readonly defaultEffect: PolicyEffect
   private readonly diagnosis: string
+  private readonly projectDirectory: string | undefined
 
   constructor(options: PolicyAuthorizerOptions = {}) {
     this.rules = options.rules ?? readPolicyFromConfigs(policyConfigPaths(options.projectDirectory))
     this.defaultEffect = options.defaultEffect ?? 'allow'
     this.diagnosis = options.diagnosis ?? ''
+    this.projectDirectory = options.projectDirectory
     logPtyEvent('info', `permission policy loaded: ${this.rules.length} rule(s)`, {
       rules: this.rules,
     })
@@ -61,6 +65,12 @@ export class PolicyAuthorizer implements PermissionAuthorizer {
   }
 
   async checkWorkdir(workdir: string, _subject?: PermissionSubject): Promise<void> {
+    // The harness's own project is where it is meant to work; that directory is
+    // not "external". Only paths outside it need a rule.
+    if (this.projectDirectory !== undefined) {
+      const rel = relative(resolve(this.projectDirectory), resolve(workdir))
+      if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) return
+    }
     this.decide(EXTERNAL_DIRECTORY_ACTION, workdir)
   }
 

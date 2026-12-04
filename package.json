@@ -105,7 +105,7 @@
     "build:plugin": "tsc -p tsconfig.build.json && bun scripts/copy-tool-texts.ts",
     "build:dev": "bun clean && bun build:plugin && bun run build:licenses && vite build --mode development",
     "build:prod": "bun clean && bun build:plugin && bun run build:version && bun run build:licenses && vite build --mode production",
-    "build:mcp-bin": "bun build --compile src/mcp/entry.ts --outfile dist/bin/agentterm-mcp",
+    "build:mcp-bin": "bun build --compile --asset dist/web src/mcp/entry.ts --outfile dist/bin/agentterm-mcp",
     "prepack": "bun build:prod",
     "clean": "rm -rf dist playwright-report test-results",
     "lint": "biome lint .",
