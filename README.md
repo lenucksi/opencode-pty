@@ -47,7 +47,7 @@ only one there is.
 
 ### Not OpenCode? MCP.
 
-The same nine tools, over MCP, for a harness that speaks it — Claude Code, Codex:
+The same nine `pty_*` tools, plus a web-UI helper, over MCP, for a harness that speaks it — Claude Code, Codex:
 
 ```json
 {

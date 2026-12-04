@@ -94,6 +94,38 @@ extendedTest.describe('terminal size', () => {
   })
 
   extendedTest(
+    'dragging the sidebar separator resizes the PTY behind it',
+    async ({ page, api }) => {
+      const created = await api.sessions.create({
+        command: 'bash',
+        args: ['-c', 'sleep 30'],
+        description: 'Sidebar resize',
+      })
+      await attach(page, 'Sidebar resize')
+      const before = await paneSize(page)
+
+      const box = await page.locator('.sidebar-resizer').boundingBox()
+      if (box === null) throw new Error('sidebar separator is not visible')
+      const y = box.y + box.height / 2
+      await page.mouse.move(box.x + box.width / 2, y)
+      await page.mouse.down()
+      await page.mouse.move(box.x + box.width / 2 - 120, y, { steps: 8 })
+      await page.mouse.up()
+
+      await expect
+        .poll(async () => (await paneSize(page)).cols, { timeout: 8000 })
+        .toBeGreaterThan(before.cols)
+      const pane = await paneSize(page)
+      await expect
+        .poll(async () => (await serverSize(api, created.id)).cols, {
+          message: 'the PTY must follow the resized pane',
+          timeout: 8000,
+        })
+        .toBe(pane.cols)
+    }
+  )
+
+  extendedTest(
     'the size is visible in the session list, not only in the API',
     async ({ page, api }) => {
       await api.sessions.create({

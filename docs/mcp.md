@@ -2,8 +2,8 @@
 
 The PTY tools for a harness that speaks **MCP** instead of OpenCode's plugin API.
 Claude Code, Codex and anything else that can launch an MCP server get the same
-nine tools, the same daemon and the same sessions an OpenCode instance would
-have.
+nine `pty_*` tools plus a web-UI helper, the same daemon and the same sessions an
+OpenCode instance would have.
 
 ## Starting it
 
@@ -69,13 +69,14 @@ collected.
 writes the one it owns:
 
 - **OpenCode** loads the package as a plugin, so the entry belongs in `opencode.json`
-  — that is the edge `--write` can add: it merges into the existing `plugin` array,
+  — that is the edge `--write` can add: it merges into the existing `plugins` array,
   keeps that file's other keys and any options an earlier install chose, and writes a
   `.bak` of the previous file first.
 - **Everything else** starts `agentterm-mcp` as a stdio server. The plan prints the
   `mcpServers` block for a generic client, the `claude mcp add` command for Claude
-  Code (its own mechanism and its own scopes — none of its files are edited), and the
-  TOML block for Codex (printed, never written: this tool does not edit TOML).
+  Code (its own mechanism and its own scopes — none of its files are edited),
+  the `pty-usage` skill file for Claude's file-based skills, and the TOML block for
+  Codex (printed, never written: this tool does not edit TOML).
 
 `--harness=opencode|generic|claude|codex` narrows it; without a flag you get all
 four. Nothing is written without `--write`.
@@ -93,10 +94,20 @@ four. Nothing is written without `--write`.
 | `pty_resize`  | changes the geometry of a running session                 |
 | `pty_screen`  | renders the screen the program currently draws            |
 | `pty_kill`    | stops a session                                           |
+| `pty_webui`   | starts the web interface if needed and returns its URL    |
 
-The names, the arguments and the result tags are the ones the OpenCode plugin
-uses - the same modules serve both routes, so a script that works against one
-works against the other.
+The nine PTY names, arguments and result tags are the ones the OpenCode plugin
+uses — the same modules serve both routes. `pty_webui` is this route's own
+equivalent of `/pty-show-server-url`: it reports the address, it does not open a
+browser for a headless harness.
+
+### The skill, as a prompt, a resource or a file
+
+`pty-usage` is one text with three doors. OpenCode loads it as a skill; MCP
+exposes the same text as a prompt and as the resource `agentterm://usage`;
+Claude Code's file-based skills get `SKILL.md` printed by `agentterm-mcp install
+--harness=claude` (write it to `~/.claude/skills/agentterm/SKILL.md`). No copied
+prose — all three come from `PTY_USAGE_SKILL`.
 
 ## Waiting for an exit
 
@@ -117,7 +128,10 @@ its own rules, and it prompts the user. An MCP server has no host to ask.
 
 So the MCP route enforces a **policy** of its own, read from your OpenCode
 configuration (`permission.bash` and friends - the same patterns, the same
-semantics):
+semantics). Both the **global** config and the **project's** `opencode.json` or
+`.opencode/opencode.json` are read; a project-local allow rule is enough without
+touching the global file. `~/.config/opencode-pty/permissions.json`, when it
+exists, adds rules for a machine that has no OpenCode config at all.
 
 - a command an `allow` rule covers runs,
 - a command a `deny` rule covers is refused,

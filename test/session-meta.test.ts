@@ -192,6 +192,18 @@ describe('parentSessionGroupTitle', () => {
     )
   })
 
+  it('uses the title stored at spawn when the host can no longer resolve it', () => {
+    const groups = groupSessionsByParent([
+      session({
+        id: 'one',
+        parentSessionId: 'ses_gone',
+        parentSessionTitle: 'Provision the staging host',
+      }),
+    ])
+
+    expect(parentSessionGroupTitle(required(groups[0]), {})).toBe('Provision the staging host')
+  })
+
   it('falls back to the stable id and labels manual web API sessions', () => {
     const [missing] = groupSessionsByParent([
       session({ id: 'one', parentSessionId: 'ses_missing' }),

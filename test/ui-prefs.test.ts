@@ -3,9 +3,13 @@ import { describe, expect, it } from 'bun:test'
 import type { PreferenceStorage } from '../src/web/client/lib/theme.ts'
 import {
   clampFontSize,
+  clampSidebarWidth,
+  DEFAULT_SIDEBAR_WIDTH,
   DEFAULT_TERMINAL_FONT_SIZE,
   DEFAULT_UI_PREFS,
+  MAX_SIDEBAR_WIDTH,
   MAX_TERMINAL_FONT_SIZE,
+  MIN_SIDEBAR_WIDTH,
   MIN_TERMINAL_FONT_SIZE,
   parseUiPrefs,
   readUiPrefs,
@@ -64,6 +68,17 @@ describe('clampFontSize', () => {
   })
 })
 
+describe('clampSidebarWidth', () => {
+  it('keeps the stored width between the usable extremes', () => {
+    expect(clampSidebarWidth(MIN_SIDEBAR_WIDTH)).toBe(MIN_SIDEBAR_WIDTH)
+    expect(clampSidebarWidth(MAX_SIDEBAR_WIDTH)).toBe(MAX_SIDEBAR_WIDTH)
+    expect(clampSidebarWidth(1)).toBe(MIN_SIDEBAR_WIDTH)
+    expect(clampSidebarWidth(9999)).toBe(MAX_SIDEBAR_WIDTH)
+    expect(clampSidebarWidth(Number.NaN)).toBe(DEFAULT_SIDEBAR_WIDTH)
+    expect(clampSidebarWidth(380.4)).toBe(380)
+  })
+})
+
 describe('parseUiPrefs', () => {
   it('returns the defaults for missing or empty input', () => {
     expect(parseUiPrefs(null)).toEqual(DEFAULT_UI_PREFS)
@@ -80,7 +95,7 @@ describe('parseUiPrefs', () => {
   })
 
   it('reads a complete stored object', () => {
-    const stored: UiPrefs = { terminalFontSize: 20 }
+    const stored: UiPrefs = { terminalFontSize: 20, sidebarWidth: 380 }
     expect(parseUiPrefs(JSON.stringify(stored))).toEqual(stored)
   })
 
@@ -88,21 +103,25 @@ describe('parseUiPrefs', () => {
     expect(parseUiPrefs('{}')).toEqual(DEFAULT_UI_PREFS)
     expect(parseUiPrefs('{"terminalFontSize":18}')).toEqual({
       terminalFontSize: 18,
+      sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
     })
     expect(parseUiPrefs('{"showDebugBar":false}')).toEqual({
       terminalFontSize: DEFAULT_TERMINAL_FONT_SIZE,
+      sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
     })
   })
 
   it('clamps and ignores malformed fields without discarding the valid ones', () => {
     expect(parseUiPrefs('{"terminalFontSize":99,"showDebugBar":false}')).toEqual({
       terminalFontSize: MAX_TERMINAL_FONT_SIZE,
+      sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
     })
     expect(parseUiPrefs('{"terminalFontSize":"large","showDebugBar":"yes"}')).toEqual(
       DEFAULT_UI_PREFS
     )
     expect(parseUiPrefs('{"terminalFontSize":null,"showDebugBar":false}')).toEqual({
       terminalFontSize: DEFAULT_TERMINAL_FONT_SIZE,
+      sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
     })
   })
 })
@@ -110,9 +129,13 @@ describe('parseUiPrefs', () => {
 describe('readUiPrefs', () => {
   it('reads the stored preferences', () => {
     const storage = fakeStorage({
-      [UI_PREFS_STORAGE_KEY]: JSON.stringify({ terminalFontSize: 16, showDebugBar: false }),
+      [UI_PREFS_STORAGE_KEY]: JSON.stringify({
+        terminalFontSize: 16,
+        sidebarWidth: 360,
+        showDebugBar: false,
+      }),
     })
-    expect(readUiPrefs(storage)).toEqual({ terminalFontSize: 16 })
+    expect(readUiPrefs(storage)).toEqual({ terminalFontSize: 16, sidebarWidth: 360 })
   })
 
   it('returns the defaults when the key is absent', () => {
@@ -135,17 +158,18 @@ describe('readUiPrefs', () => {
 describe('storeUiPrefs', () => {
   it('round-trips through storage under the prefs key', () => {
     const storage = fakeStorage()
-    storeUiPrefs(storage, { terminalFontSize: 22 })
+    storeUiPrefs(storage, { terminalFontSize: 22, sidebarWidth: 410 })
 
-    expect(readUiPrefs(storage)).toEqual({ terminalFontSize: 22 })
+    expect(readUiPrefs(storage)).toEqual({ terminalFontSize: 22, sidebarWidth: 410 })
     expect(storage.values.has(UI_PREFS_STORAGE_KEY)).toBe(true)
   })
 
   it('clamps the font size before writing', () => {
     const storage = fakeStorage()
-    storeUiPrefs(storage, { terminalFontSize: 99 })
+    storeUiPrefs(storage, { terminalFontSize: 99, sidebarWidth: 9999 })
 
     expect(readUiPrefs(storage).terminalFontSize).toBe(MAX_TERMINAL_FONT_SIZE)
+    expect(readUiPrefs(storage).sidebarWidth).toBe(MAX_SIDEBAR_WIDTH)
   })
 
   it('is a no-op without storage and tolerates a throwing one', () => {

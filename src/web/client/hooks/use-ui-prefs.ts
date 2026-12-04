@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
 import { browserStorage } from '../lib/theme.ts'
-import { clampFontSize, readUiPrefs, storeUiPrefs, type UiPrefs } from '../lib/ui-prefs.ts'
+import {
+  clampFontSize,
+  clampSidebarWidth,
+  readUiPrefs,
+  storeUiPrefs,
+  type UiPrefs,
+} from '../lib/ui-prefs.ts'
 
 interface UseUiPrefsResult {
   prefs: UiPrefs
   setTerminalFontSize: (size: number) => void
+  setSidebarWidth: (width: number) => void
 }
 
 /**
@@ -23,5 +30,9 @@ export function useUiPrefs(): UseUiPrefsResult {
     setPrefs((prev) => ({ ...prev, terminalFontSize: clampFontSize(size) }))
   }, [])
 
-  return { prefs, setTerminalFontSize }
+  const setSidebarWidth = useCallback((width: number) => {
+    setPrefs((prev) => ({ ...prev, sidebarWidth: clampSidebarWidth(width) }))
+  }, [])
+
+  return { prefs, setTerminalFontSize, setSidebarWidth }
 }

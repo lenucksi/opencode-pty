@@ -19,6 +19,8 @@ export interface PTYSessionGroup<T = PTYSessionInfo> {
 export interface ParentGrouped extends TimeOrdered {
   readonly parentSessionId?: string
   readonly parentAgent?: string
+  /** Title of the parent conversation, captured at spawn when the host was there. */
+  readonly parentSessionTitle?: string
 }
 
 /** Local wall-clock time with seconds; empty for a missing or invalid value. */
@@ -264,7 +266,7 @@ export function groupSessionsByParent<T extends ParentGrouped>(
 }
 
 /** Human-readable group heading, falling back when the parent no longer exists. */
-export function parentSessionGroupTitle<T>(
+export function parentSessionGroupTitle<T extends ParentGrouped>(
   group: PTYSessionGroup<T>,
   titles: Readonly<Record<string, string>>
 ): string {
@@ -275,5 +277,10 @@ export function parentSessionGroupTitle<T>(
   if (!group.parentSessionId) return 'Ungrouped'
 
   const title = titles[group.parentSessionId]?.trim()
-  return title || `Session ${group.parentSessionId}`
+  // The host may be gone by the time the web UI lists an archived session; the
+  // title captured at spawn is the only one that survives that.
+  const stored = group.sessions.find((session) =>
+    session.parentSessionTitle?.trim()
+  )?.parentSessionTitle
+  return title || stored?.trim() || `Session ${group.parentSessionId}`
 }

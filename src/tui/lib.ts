@@ -56,6 +56,8 @@ export interface PanelSession {
    * which is the second answer TASK-19 exists to remove.
    */
   readonly parentAgent?: string
+  /** Parent conversation title captured at spawn, before the host could go away. */
+  readonly parentSessionTitle?: string
   /** ISO: when the process started. */
   readonly createdAt?: string
   /**

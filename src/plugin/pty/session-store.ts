@@ -260,6 +260,9 @@ export class SessionStore {
       ...(info.parentAgent === undefined && existing?.parentAgent !== undefined
         ? { parentAgent: existing.parentAgent }
         : {}),
+      ...(info.parentSessionTitle === undefined && existing?.parentSessionTitle !== undefined
+        ? { parentSessionTitle: existing.parentSessionTitle }
+        : {}),
       archived: true,
       generation: existing?.generation ?? this.generation,
       bytes: this.bytesWritten.get(info.id) ?? existing?.bytes ?? 0,
@@ -656,6 +659,9 @@ export function mergePersistedSessions(
       createdAt: entry.createdAt,
       ...(entry.parentSessionId === undefined ? {} : { parentSessionId: entry.parentSessionId }),
       ...(entry.parentAgent === undefined ? {} : { parentAgent: entry.parentAgent }),
+      ...(entry.parentSessionTitle === undefined
+        ? {}
+        : { parentSessionTitle: entry.parentSessionTitle }),
       ...(entry.endedAt === undefined ? {} : { endedAt: entry.endedAt }),
       lineCount: entry.lineCount,
       // Archives written before the size was recorded fall back to the same

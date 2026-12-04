@@ -23,10 +23,13 @@ import {
   installPolicy,
   installRoute,
   installWaitPolicy,
+  policyAuthorizerOptions,
 } from '../src/mcp/index.ts'
+import { PolicyAuthorizer } from '../src/plugin/pty/policy-authorizer.ts'
 import { setPermissionAuthorizer } from '../src/plugin/pty/permissions.ts'
 import { setToolRoute } from '../src/plugin/pty/tools/description.ts'
 import { getWaitPolicy, setWaitPolicy } from '../src/plugin/pty/wait-policy.ts'
+import { stopActiveServer } from '../src/v2/commands.ts'
 
 const TOOLS = [
   'pty_spawn',
@@ -38,6 +41,7 @@ const TOOLS = [
   'pty_resize',
   'pty_screen',
   'pty_sendkey',
+  'pty_webui',
 ]
 
 const temps: string[] = []
@@ -110,7 +114,76 @@ function spawnServer(m: ReturnType<typeof machine>) {
   })
 }
 
+describe('the MCP policy sources', () => {
+  it('reads the project config, not only the global one', () => {
+    const root = mkdtempSync(join(tmpdir(), 'opencode-pty-mcp-policy-'))
+    const configHome = join(root, 'config')
+    const project = join(root, 'project')
+    const original = process.env.XDG_CONFIG_HOME
+    try {
+      mkdirSync(join(configHome, 'opencode'), { recursive: true })
+      mkdirSync(join(project, '.opencode'), { recursive: true })
+      writeFileSync(
+        join(configHome, 'opencode', 'opencode.json'),
+        JSON.stringify({ permission: { bash: { 'rm *': 'deny' } } })
+      )
+      writeFileSync(
+        join(project, '.opencode', 'opencode.json'),
+        JSON.stringify({ permission: { bash: { 'printf *': 'allow' } } })
+      )
+      process.env.XDG_CONFIG_HOME = configHome
+      const authorizer = new PolicyAuthorizer(policyAuthorizerOptions(project))
+
+      // Allowed by the project file alone; refused by the global deny rule.
+      expect(authorizer.checkCommand('printf', ['hello'], undefined)).resolves.toBeUndefined()
+      expect(authorizer.checkCommand('rm', ['-rf', '/tmp/x'], undefined)).rejects.toThrow(
+        'denied by the permission policy'
+      )
+    } finally {
+      if (original === undefined) delete process.env.XDG_CONFIG_HOME
+      else process.env.XDG_CONFIG_HOME = original
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('the MCP server', () => {
+  it('serves the usage resource and the web UI helper in process', async () => {
+    const m = machine()
+    const originalRuntime = process.env.XDG_RUNTIME_DIR
+    const originalState = process.env.XDG_STATE_HOME
+    process.env.XDG_RUNTIME_DIR = m.runtimeDir
+    process.env.XDG_STATE_HOME = m.stateDir
+    installRoute()
+    installPolicy()
+    const server = createMcpServer()
+    const client = new Client({ name: 'in-process', version: '1.0.0' })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    await Promise.all([client.connect(clientTransport), server.connect(serverTransport)])
+    try {
+      const listed = await client.listResources()
+      expect(listed.resources.map((resource) => resource.uri)).toContain('agentterm://usage')
+      const read = await client.readResource({ uri: 'agentterm://usage' })
+      expect(
+        String(read.contents[0] && 'text' in read.contents[0] ? read.contents[0].text : '')
+      ).toContain('pty_read')
+
+      const web = await client.callTool({ name: 'pty_webui', arguments: {} })
+      const text = String((web.content as { text?: string }[])[0]?.text ?? '')
+      expect(web.isError).not.toBe(true)
+      expect(text).toContain('http')
+    } finally {
+      await client.close()
+      stopActiveServer()
+      if (originalRuntime === undefined) delete process.env.XDG_RUNTIME_DIR
+      else process.env.XDG_RUNTIME_DIR = originalRuntime
+      if (originalState === undefined) delete process.env.XDG_STATE_HOME
+      else process.env.XDG_STATE_HOME = originalState
+      setPermissionAuthorizer(null)
+      setToolRoute('opencode')
+    }
+  })
+
   it('serves the tools in process, over a linked transport', async () => {
     // The same server the harness gets, without a process in between: the
     // dispatcher, the tool list and the prompt are all measured here.
@@ -155,7 +228,7 @@ describe('the MCP server', () => {
     }
   })
 
-  it('offers the nine PTY tools, each with a schema of its own', async () => {
+  it('offers the nine PTY tools and the route-only web UI helper', async () => {
     const result = await withClient(async (client) => {
       const listed = await client.listTools()
       return listed.tools
@@ -239,6 +312,30 @@ describe('the MCP server', () => {
     })
 
     expect(result).toContain('<pty_list')
+  })
+
+  it('exposes the usage guide as a resource as well as a prompt', async () => {
+    const result = await withClient(async (client) => {
+      const listed = await client.listResources()
+      const read = await client.readResource({ uri: 'agentterm://usage' })
+      const first = read.contents[0]
+      return {
+        listed: listed.resources,
+        text: first !== undefined && 'text' in first ? first.text : '',
+      }
+    })
+
+    expect(result.listed.map((resource) => resource.uri)).toContain('agentterm://usage')
+    expect(result.text).toContain('Using the pty_* tools')
+    expect(result.text).toContain('pty_read')
+  })
+
+  it('exposes the web UI helper as a tool', async () => {
+    const result = await withClient(async (client) => {
+      const listed = await client.listTools()
+      return listed.tools.find((tool) => tool.name === 'pty_webui')
+    })
+    expect(result?.description).toContain('Web Interface')
   })
 
   it('refuses a command the policy does not allow', async () => {

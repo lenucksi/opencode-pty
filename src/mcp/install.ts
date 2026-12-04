@@ -1,6 +1,8 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
+import { PTY_USAGE_SKILL } from '../v2/skill.ts'
+
 /**
  * The two edges this package is installed through.
  *
@@ -56,6 +58,23 @@ export function mcpEntry(): Record<string, unknown> {
   return { command: 'bunx', args: ['-p', PACKAGE_NAME, MCP_BIN] }
 }
 
+/** The `pty-usage` guide as a Claude Code skill file. One source, no copied prose. */
+export function claudeSkillPath(env: InstallEnv): string {
+  return join(env.home, '.claude', 'skills', 'agentterm', 'SKILL.md')
+}
+
+export function claudeSkillContent(): string {
+  return [
+    '---',
+    `name: ${PTY_USAGE_SKILL.name}`,
+    `description: ${JSON.stringify(PTY_USAGE_SKILL.description)}`,
+    '---',
+    '',
+    PTY_USAGE_SKILL.content.trimEnd(),
+    '',
+  ].join('\n')
+}
+
 /** The four edges, in the order a reader should consider them. */
 export function installPlan(env: InstallEnv): readonly InstallEdge[] {
   const opencodeFile = opencodeConfigPath(env)
@@ -80,6 +99,13 @@ export function installPlan(env: InstallEnv): readonly InstallEdge[] {
       file: null,
       snippet: `claude mcp add --scope user agentterm -- bunx -p ${PACKAGE_NAME} ${MCP_BIN}`,
       note: 'Claude Code owns its own config and its own scopes; this is its mechanism',
+    },
+    {
+      harness: 'claude',
+      title: 'Claude Code skill — the pty-usage guide as a file',
+      file: null,
+      snippet: claudeSkillContent(),
+      note: `print-only; write to ${claudeSkillPath(env)} — Claude reads skills from files under ~/.claude/skills`,
     },
     {
       harness: 'codex',

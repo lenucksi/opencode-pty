@@ -4,6 +4,11 @@
 
 This plugin includes a modern React-based web interface for monitoring and interacting with PTY sessions.
 
+The session sidebar can be resized by dragging the separator beside it; the
+width is kept as a UI preference. The terminal pane follows automatically — its
+ResizeObserver reports the new geometry to the PTY, so the process behind the
+screen runs at the size it is drawn at.
+
 ![agentterm Web UI](media/web-ui-demo.gif)
 
 ![A running session next to its live output](media/web-ui-session.png)

@@ -14,6 +14,7 @@ import {
   type OutputFilterMode,
 } from '../filter-mode.ts'
 import { getPtyManager } from '../manager.ts'
+import { resolveParentSessionTitles } from '../parent-session-title.ts'
 import { checkCommandPermission, checkWorkdirPermission } from '../permissions.ts'
 import { describeError } from '../utils.ts'
 import { getToolRoute, type ToolRoute } from './description.ts'
@@ -212,6 +213,10 @@ export const ptySpawn = tool({
     }
 
     const rendered = [spawnCommand, ...(spawnArgs ?? [])].join(' ')
+    // The web sidebar cannot ask the host later - especially once this session
+    // is archived or served by the standalone daemon - so the title is resolved
+    // here, while the host is still present, and stored with the session.
+    const parentSessionTitle = (await resolveParentSessionTitles([sessionId]))[sessionId]
     const info = await spawnOrExplain(
       rendered,
       async () =>
@@ -224,6 +229,7 @@ export const ptySpawn = tool({
           description: args.description,
           parentSessionId: sessionId,
           parentAgent: ctx.agent,
+          parentSessionTitle,
           notifyOnExit: args.notifyOnExit,
           timeoutSeconds: args.timeoutSeconds,
           cols: args.cols,

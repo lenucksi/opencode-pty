@@ -7,14 +7,21 @@ export const MIN_TERMINAL_FONT_SIZE = 10
 export const MAX_TERMINAL_FONT_SIZE = 24
 export const DEFAULT_TERMINAL_FONT_SIZE = 14
 
+export const MIN_SIDEBAR_WIDTH = 220
+export const MAX_SIDEBAR_WIDTH = 520
+export const DEFAULT_SIDEBAR_WIDTH = 300
+
 /** Client-side presentation preferences that are not part of the server API. */
 export interface UiPrefs {
   /** Terminal font size in CSS pixels. */
   terminalFontSize: number
+  /** Width of the session sidebar in CSS pixels. */
+  sidebarWidth: number
 }
 
 export const DEFAULT_UI_PREFS: UiPrefs = {
   terminalFontSize: DEFAULT_TERMINAL_FONT_SIZE,
+  sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
 }
 
 /**
@@ -30,6 +37,16 @@ export function clampFontSize(size: number): number {
 
 function coerceFontSize(value: unknown): number {
   return typeof value === 'number' ? clampFontSize(value) : DEFAULT_TERMINAL_FONT_SIZE
+}
+
+/** Widths come from pointer deltas, so they can be fractional and out of range. */
+export function clampSidebarWidth(width: number): number {
+  if (!Number.isFinite(width)) return DEFAULT_SIDEBAR_WIDTH
+  return Math.round(Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width)))
+}
+
+function coerceSidebarWidth(value: unknown): number {
+  return typeof value === 'number' ? clampSidebarWidth(value) : DEFAULT_SIDEBAR_WIDTH
 }
 
 /**
@@ -54,6 +71,7 @@ export function parseUiPrefs(value: string | null | undefined): UiPrefs {
   const record = parsed as Record<string, unknown>
   return {
     terminalFontSize: coerceFontSize(record.terminalFontSize),
+    sidebarWidth: coerceSidebarWidth(record.sidebarWidth),
   }
 }
 
@@ -68,7 +86,7 @@ export function readUiPrefs(storage: PreferenceStorage | null | undefined): UiPr
 }
 
 /**
- * Persist the preferences. The font size is clamped on the way out so a corrupt
+ * Persist the preferences. Both values are clamped on the way out so a corrupt
  * in-memory value can never be written back. Storage failures are swallowed for
  * the same reason as in `lib/theme.ts`: the in-memory preference still applies
  * for this session.
@@ -77,6 +95,7 @@ export function storeUiPrefs(storage: PreferenceStorage | null | undefined, pref
   if (!storage) return
   const payload: UiPrefs = {
     terminalFontSize: clampFontSize(prefs.terminalFontSize),
+    sidebarWidth: clampSidebarWidth(prefs.sidebarWidth),
   }
   try {
     storage.setItem(UI_PREFS_STORAGE_KEY, JSON.stringify(payload))

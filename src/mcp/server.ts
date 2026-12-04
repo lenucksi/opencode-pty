@@ -22,9 +22,12 @@ import {
   CallToolRequestSchema,
   GetPromptRequestSchema,
   ListPromptsRequestSchema,
+  ListResourcesRequestSchema,
   ListToolsRequestSchema,
+  ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js'
 
+import { handleShowServerUrlCommand } from '../v2/commands.ts'
 import { ptyTools, type PTYToolName } from '../plugin/pty/tools/all.ts'
 import { describeForRoute } from '../plugin/pty/tools/description.ts'
 import { toolInputSchema } from '../v2/tools.ts'
@@ -68,23 +71,36 @@ export function serverContext(progressToken?: string | number): {
   }
 }
 
+/** The guide as a resource, for clients that expose MCP resources to the model. */
+export const USAGE_RESOURCE_URI = 'agentterm://usage'
+
+/** The route-only companion to the nine PTY tools: the web UI's address. */
+const WEBUI_TOOL = {
+  name: 'pty_webui',
+  description:
+    'Start the PTY Sessions Web Interface if needed and return its URL. The human uses it to watch the same sessions the PTY tools own; no browser is opened for you.',
+  inputSchema: { type: 'object' as const, properties: {} },
+}
+
 /**
  * The tool list, as MCP describes it.
  *
- * The names, the descriptions and the schemas are the plugin's - the same modules,
- * the same text. A harness that asks what `pty_spawn` takes gets the answer the
- * plugin's model gets.
+ * The nine PTY tools keep the plugin's names, descriptions and schemas; the
+ * web-UI helper is this route's own, the equivalent of `/pty-show-server-url`.
  */
 export function toolList(): {
   name: string
   description: string
   inputSchema: { type: 'object'; properties?: Record<string, unknown>; required?: string[] }
 }[] {
-  return Object.entries(ptyTools).map(([name, definition]) => ({
-    name,
-    description: describeForRoute(definition.description, 'mcp'),
-    inputSchema: toolInputSchema(definition),
-  }))
+  return [
+    ...Object.entries(ptyTools).map(([name, definition]) => ({
+      name,
+      description: describeForRoute(definition.description, 'mcp'),
+      inputSchema: toolInputSchema(definition),
+    })),
+    WEBUI_TOOL,
+  ]
 }
 
 /**
@@ -100,10 +116,35 @@ export function createMcpServer(): Server {
       name: 'opencode-pty',
       version: '1.0.0',
     },
-    { capabilities: { tools: {}, prompts: {} } }
+    { capabilities: { tools: {}, prompts: {}, resources: {} } }
   )
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolList() }))
+
+  server.setRequestHandler(ListResourcesRequestSchema, async () => ({
+    resources: [
+      {
+        uri: USAGE_RESOURCE_URI,
+        name: PTY_USAGE_SKILL.name,
+        description: PTY_USAGE_SKILL.description,
+        mimeType: 'text/markdown',
+      },
+    ],
+  }))
+  server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+    if (request.params.uri !== USAGE_RESOURCE_URI) {
+      throw new Error(`unknown resource: ${request.params.uri}`)
+    }
+    return {
+      contents: [
+        {
+          uri: USAGE_RESOURCE_URI,
+          mimeType: 'text/markdown',
+          text: describeForRoute(PTY_USAGE_SKILL.content, 'mcp'),
+        },
+      ],
+    }
+  })
 
   // The usage guide, as a prompt. The OpenCode route offers it as a skill; here
   // it is a prompt, and it is this route's text - the guide tells a model how to
@@ -131,6 +172,18 @@ export function createMcpServer(): Server {
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const name = request.params.name
+    if (name === WEBUI_TOOL.name) {
+      try {
+        return {
+          content: [{ type: 'text', text: await handleShowServerUrlCommand() }],
+        }
+      } catch (error) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }],
+        }
+      }
+    }
     const definition = ptyTools[name as PTYToolName]
     if (definition === undefined) {
       return {

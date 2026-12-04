@@ -14,8 +14,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at the binary directly without Bun, a checkout or `node_modules` in its command.
   bun-pty embeds the platform's native library and ghostty-web embeds its WASM, so
   the binary is self-contained.
+- **The MCP route now closes the surface gap.** `pty_webui` reports the web
+  interface URL (the MCP equivalent of `/pty-show-server-url`), `pty-usage` is a
+  resource at `agentterm://usage` as well as a prompt, and
+  `agentterm-mcp install --harness=claude` prints the guide as a Claude
+  `SKILL.md`. All three come from the same text.
+- **The web sidebar can be resized.** Drag the separator beside it; the width is
+  persisted with the other UI preferences and the terminal pane follows through
+  the existing resize path.
 
 ### Fixed
+
+- The MCP permission gate now reads the project's `opencode.json` /
+  `.opencode/opencode.json` in addition to the global config, and an optional
+  `~/.config/opencode-pty/permissions.json`. Previously a project-local allow
+  rule was ignored and every command was refused.
+- Group headings keep a readable name: the parent conversation's title is
+  resolved at spawn and stored with the session, so archived and MCP sessions no
+  longer show `Session ses_…`.
 
 - The output-filter scan now sees `| head`/`| tail` inside an `&&`/`||` chain
   (e.g. `cd … && ansible-playbook … 2>&1 | tail -16`). A filter whose exit status

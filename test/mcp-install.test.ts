@@ -71,6 +71,14 @@ describe('the plan', () => {
     expect(mcpEntry()).toEqual({ command: 'bunx', args: ['-p', PACKAGE_NAME, 'agentterm-mcp'] })
   })
 
+  it('offers the pty-usage guide as a Claude skill file, from the same source', () => {
+    const claude = installPlan(tempHome()).filter((edge) => edge.harness === 'claude')
+    expect(claude).toHaveLength(2)
+    expect(claude[1]?.snippet).toContain('name: pty-usage')
+    expect(claude[1]?.snippet).toContain('Using the pty_* tools')
+    expect(claude[1]?.note).toContain('SKILL.md')
+  })
+
   it('says why the edges it does not write are print-only', () => {
     const plan = installPlan(tempHome())
 

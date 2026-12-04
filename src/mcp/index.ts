@@ -9,7 +9,8 @@
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js'
 
 import { resolveOutputFilterMode, setOutputFilterMode } from '../plugin/pty/filter-mode.ts'
-import { PolicyAuthorizer } from '../plugin/pty/policy-authorizer.ts'
+import { PolicyAuthorizer, readPolicyFile } from '../plugin/pty/policy-authorizer.ts'
+import { type PolicyRule, policyConfigPaths, readPolicyFromConfigs } from '../plugin/pty/policy.ts'
 import { setPermissionAuthorizer } from '../plugin/pty/permissions.ts'
 import { setToolRoute } from '../plugin/pty/tools/description.ts'
 import { setWaitPolicy } from '../plugin/pty/wait-policy.ts'
@@ -33,8 +34,28 @@ export const MCP_WAIT_CAP_SECONDS = 50
  * *tool* by configuring this server; they did not say yes to every command it can
  * start.
  */
+/**
+ * The rules this route enforces, as one set.
+ *
+ * The global config and the PROJECT config are both read: a harness starts this
+ * server with its own working directory, and a project-local `opencode.json` is
+ * where that project says what the agent may run. The route's own permissions
+ * file is the last source, for a harness that has no OpenCode config at all.
+ * Passing an empty `rules` array would mean "no rules", so the files are always
+ * read here rather than relying on the authorizer's own fallback.
+ */
+export function policyAuthorizerOptions(projectDirectory: string = process.cwd()): {
+  rules: readonly PolicyRule[]
+  defaultEffect: 'deny'
+} {
+  return {
+    rules: [...readPolicyFromConfigs(policyConfigPaths(projectDirectory)), ...readPolicyFile()],
+    defaultEffect: 'deny',
+  }
+}
+
 export function installPolicy(): void {
-  setPermissionAuthorizer(new PolicyAuthorizer({ defaultEffect: 'deny' }))
+  setPermissionAuthorizer(new PolicyAuthorizer(policyAuthorizerOptions()))
 }
 
 /**

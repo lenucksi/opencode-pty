@@ -5,7 +5,16 @@ import type {
   WSMessageServerNotice,
   WSMessageServerRawData,
 } from '../../shared/types.ts'
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { type BuildInfo, describeBuild } from '../../../shared/build-info.ts'
 import { api } from '../../shared/api-client.ts'
 import { sessionDetailLine, sessionTooltip, sortSessionsByTime } from '../../shared/session-meta.ts'
@@ -201,7 +210,36 @@ export function App() {
   const [docsOpen, setDocsOpen] = useState(false)
 
   const { preference: themePreference, scheme, setPreference: setThemePreference } = useTheme()
-  const { prefs, setTerminalFontSize } = useUiPrefs()
+  const { prefs, setTerminalFontSize, setSidebarWidth } = useUiPrefs()
+
+  // The sidebar is a preference, not a layout accident: dragging the separator
+  // changes the pane width, and the terminal's ResizeObserver does the rest.
+  const [resizing, setResizing] = useState(false)
+  const resizeStart = useRef({ x: 0, width: prefs.sidebarWidth })
+  const beginResize = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      event.preventDefault()
+      event.currentTarget.setPointerCapture(event.pointerId)
+      resizeStart.current = { x: event.clientX, width: prefs.sidebarWidth }
+      setResizing(true)
+    },
+    [prefs.sidebarWidth]
+  )
+  const moveResize = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (!resizing) return
+      setSidebarWidth(resizeStart.current.width + event.clientX - resizeStart.current.x)
+    },
+    [resizing, setSidebarWidth]
+  )
+  const endResize = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (!resizing) return
+      event.currentTarget.releasePointerCapture(event.pointerId)
+      setResizing(false)
+    },
+    [resizing]
+  )
 
   /**
    * The toasts, and the marks of the actions this page started.
@@ -482,7 +520,12 @@ export function App() {
 
   return (
     <>
-      <div className="container" ref={appShellRef} data-active-session={activeSession?.id}>
+      <div
+        className="container"
+        ref={appShellRef}
+        data-active-session={activeSession?.id}
+        style={{ '--sidebar-width': `${prefs.sidebarWidth}px` } as CSSProperties}
+      >
         <Sidebar
           sessions={sessions}
           parentSessionTitles={parentSessionTitles}
@@ -499,6 +542,20 @@ export function App() {
           onOpenDocs={() => setDocsOpen(true)}
           docsButtonRef={docsButtonRef}
           settingsButtonRef={settingsButtonRef}
+        />
+        <hr
+          className={`sidebar-resizer${resizing ? ' resizing' : ''}`}
+          aria-label="Resize session sidebar"
+          aria-valuenow={prefs.sidebarWidth}
+          tabIndex={0}
+          onPointerDown={beginResize}
+          onPointerMove={moveResize}
+          onPointerUp={endResize}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+            event.preventDefault()
+            setSidebarWidth(prefs.sidebarWidth + (event.key === 'ArrowRight' ? 20 : -20))
+          }}
         />
         <div className="main">
           {activeSession ? (

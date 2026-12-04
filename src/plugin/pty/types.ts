@@ -54,6 +54,8 @@ export interface PTYSession {
   exitAt?: Date
   parentSessionId?: string
   parentAgent?: string
+  /** Readable title of the OpenCode conversation that requested this PTY. */
+  parentSessionTitle?: string
   notifyOnExit: boolean
   timeoutSeconds?: number
   timedOut: boolean
@@ -100,6 +102,8 @@ export interface PTYSessionInfo {
   parentSessionId?: string
   /** Agent active in the requesting session when the PTY was spawned. */
   parentAgent?: string
+  /** Readable title of the OpenCode conversation that requested this PTY. */
+  parentSessionTitle?: string
   /** ISO timestamp of the end, when the session is no longer running. */
   endedAt?: string
   /**
@@ -149,6 +153,8 @@ export interface SpawnOptions {
   /** The conversation that owns the session. Absent for sessions nobody started. */
   parentSessionId?: string
   parentAgent?: string
+  /** Readable title of the OpenCode conversation that requested this PTY. */
+  parentSessionTitle?: string
   notifyOnExit?: boolean
   timeoutSeconds?: number
   /** Terminal columns to start with; defaults to the last size a client reported. */
