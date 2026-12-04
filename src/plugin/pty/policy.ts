@@ -30,6 +30,38 @@ export interface PolicyRule {
   readonly effect: PolicyEffect
 }
 
+/** Env var a foreign harness can set in its mcpServers entry to allow commands. */
+export const POLICY_ENV = 'PTY_PERMISSION'
+
+/**
+ * Rules supplied inline by a harness, in one of two shapes:
+ * `{"bash":{"ls":"allow"}}` or `[{"action":"bash","resource":"ls","effect":"allow"}]`.
+ * A malformed value yields no rules - the route's default remains refuse.
+ */
+export function policyFromEnv(env: NodeJS.ProcessEnv = process.env): PolicyRule[] {
+  const raw = env[POLICY_ENV]
+  if (raw === undefined || raw.trim() === '') return []
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (Array.isArray(parsed)) {
+      return parsed.filter((rule): rule is PolicyRule => {
+        if (typeof rule !== 'object' || rule === null) return false
+        const candidate = rule as Record<string, unknown>
+        return (
+          typeof candidate.action === 'string' &&
+          typeof candidate.resource === 'string' &&
+          (candidate.effect === 'allow' ||
+            candidate.effect === 'deny' ||
+            candidate.effect === 'ask')
+        )
+      })
+    }
+    return policyFromConfig({ permission: parsed })
+  } catch {
+    return []
+  }
+}
+
 /**
  * The rules of a configuration's `permission` block.
  *

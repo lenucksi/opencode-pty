@@ -507,8 +507,51 @@ describe('PTY Tools', () => {
       expect(result).toContain('PID: 12345')
       expect(result).toContain('Lines: 10')
       expect(result).toContain('Workdir: /tmp')
-      expect(result).toContain('Total: 1 session(s)')
+      expect(result).toContain('Showing: 1 of 1 matching session(s)')
       expect(result).toContain('</pty_list>')
+    })
+
+    it('bounds the output and filters by pattern and status', async () => {
+      const base = {
+        command: 'bun',
+        args: ['run', 'task'],
+        notifyOnExit: false,
+        timeoutSeconds: undefined,
+        timedOut: false,
+        pid: 42,
+        lineCount: 1,
+        charCount: 10,
+        cols: 240,
+        rows: 80,
+        workdir: '/repo',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      }
+      const sessions: PTYSessionInfo[] = Array.from({ length: 60 }, (_, index) => ({
+        ...base,
+        id: `pty_${index}`,
+        title: index % 2 === 0 ? 'api' : 'build',
+        status: index % 2 === 0 ? ('running' as const) : ('exited' as const),
+      }))
+      spyOn(manager, 'list').mockReturnValue(sessions)
+
+      const result = await ptyList.execute(
+        { pattern: 'build', status: 'exited', limit: 5 },
+        {
+          sessionID: 'parent',
+          messageID: 'msg',
+          agent: 'agent',
+          abort: new AbortController().signal,
+          metadata: () => {},
+          ask: async () => {},
+          directory: '/repo',
+          worktree: '/repo',
+        }
+      )
+
+      expect(result).toContain('filter: "build", status: exited')
+      expect(result).toContain('Showing: 5 of 30 matching session(s)')
+      expect(result).toContain('truncated: 25 more')
+      expect(result).not.toContain('[pty_0] api')
     })
 
     it('should handle no sessions', async () => {
@@ -530,7 +573,7 @@ describe('PTY Tools', () => {
 
       // The listing opens with the generation so a caller can tell which boot
       // its session ids belong to.
-      expect(result).toMatch(/^<pty_list>\nGeneration: .+\nNo active PTY sessions\.\n<\/pty_list>$/)
+      expect(result).toMatch(/^<pty_list>\nGeneration: .+\nNo PTY sessions\.\n<\/pty_list>$/)
     })
   })
 

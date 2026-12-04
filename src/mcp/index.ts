@@ -10,7 +10,13 @@ import type { Server } from '@modelcontextprotocol/sdk/server/index.js'
 
 import { resolveOutputFilterMode, setOutputFilterMode } from '../plugin/pty/filter-mode.ts'
 import { PolicyAuthorizer, readPolicyFile } from '../plugin/pty/policy-authorizer.ts'
-import { type PolicyRule, policyConfigPaths, readPolicyFromConfigs } from '../plugin/pty/policy.ts'
+import {
+  type PolicyRule,
+  policyConfigPaths,
+  policyFilePath,
+  policyFromEnv,
+  readPolicyFromConfigs,
+} from '../plugin/pty/policy.ts'
 import { setPermissionAuthorizer } from '../plugin/pty/permissions.ts'
 import { setToolRoute } from '../plugin/pty/tools/description.ts'
 import { setWaitPolicy } from '../plugin/pty/wait-policy.ts'
@@ -47,10 +53,19 @@ export const MCP_WAIT_CAP_SECONDS = 50
 export function policyAuthorizerOptions(projectDirectory: string = process.cwd()): {
   rules: readonly PolicyRule[]
   defaultEffect: 'deny'
+  diagnosis: string
 } {
+  const paths = [...policyConfigPaths(projectDirectory), policyFilePath()]
   return {
-    rules: [...readPolicyFromConfigs(policyConfigPaths(projectDirectory)), ...readPolicyFile()],
+    rules: [
+      ...readPolicyFromConfigs(policyConfigPaths(projectDirectory)),
+      ...readPolicyFile(),
+      ...policyFromEnv(),
+    ],
     defaultEffect: 'deny',
+    diagnosis:
+      `cwd: ${projectDirectory}; policy files: ${paths.join(', ')}; ` +
+      `set PTY_PERMISSION='{"bash":{"*":"allow"}}' in the mcpServers env block to allow commands`,
   }
 }
 

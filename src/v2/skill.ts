@@ -113,8 +113,9 @@ it wanted, not that the table is malformed.
   \`offset\`/\`limit\` apply to the matching lines. Default limit is 500 lines.
   This is the replacement for \`head\`, \`tail\`, \`grep -E\` and \`sed -n\` on a
   session's output: filter in the tool, not in the command.
-- \`pty_list()\` shows every session with status, PID, line count and char
-  count. A large char count with a small line count means the output is one very
+- \`pty_list()\` shows up to 50 sessions by default, running first, with status,
+  PID, line count and char count. Narrow it with \`pattern\` (substring),
+  \`status\` and \`limit\` (max 200); the result says how many matched. A large char count with a small line count means the output is one very
   long line - typically a TUI repainting its screen as escape sequences, or
   minified/compiled data. \`pty_read\` on such a session returns a single
   enormous line, which is a different situation from a build log.

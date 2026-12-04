@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- MCP permission rules can be supplied inline via `PTY_PERMISSION` in the
+  `mcpServers` env block; a refusal now reports cwd, the files checked and that
+  option instead of a bare "denied by the permission policy".
+- `pty_list` no longer dumps the whole shared archive: it shows at most 50
+  sessions (200 max), running first, with `pattern`/`status` filters and an
+  explicit truncation count.
 - The MCP permission gate now reads the project's `opencode.json` /
   `.opencode/opencode.json` in addition to the global config, and an optional
   `~/.config/opencode-pty/permissions.json`. Previously a project-local allow

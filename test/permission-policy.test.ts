@@ -15,6 +15,7 @@ import { PolicyAuthorizer } from '../src/plugin/pty/policy-authorizer.ts'
 import {
   evaluatePolicy,
   policyFromConfig,
+  policyFromEnv,
   type PolicyRule,
   readPolicyFromConfigs,
 } from '../src/plugin/pty/policy.ts'
@@ -32,6 +33,25 @@ function configFile(content: unknown): string {
   writeFileSync(path, JSON.stringify(content))
   return path
 }
+
+describe('policyFromEnv', () => {
+  it('accepts the permission-shaped object a harness can inline', () => {
+    expect(policyFromEnv({ PTY_PERMISSION: '{"bash":{"ls":"allow"}}' })).toEqual([
+      { action: 'bash', resource: 'ls', effect: 'allow' },
+    ])
+  })
+
+  it('accepts an explicit rule list and ignores malformed values', () => {
+    expect(
+      policyFromEnv({
+        PTY_PERMISSION: '[{"action":"bash","resource":"*","effect":"allow"}]',
+      })
+    ).toEqual([{ action: 'bash', resource: '*', effect: 'allow' }])
+    expect(policyFromEnv({ PTY_PERMISSION: 'not json' })).toEqual([])
+    expect(policyFromEnv({ PTY_PERMISSION: '[]' })).toEqual([])
+    expect(policyFromEnv({})).toEqual([])
+  })
+})
 
 describe('the permission policy', () => {
   describe('reading the rules', () => {

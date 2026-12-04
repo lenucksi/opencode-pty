@@ -41,6 +41,10 @@ export interface Searchable {
    */
   readonly args?: readonly string[]
   readonly parentAgent?: string
+  /** Parent conversation title and origin, when the record carries them. */
+  readonly parentSessionTitle?: string
+  readonly source?: string
+  readonly harness?: string
 }
 
 export interface GroupFilterInput<TGroup extends { sessions: readonly Searchable[] }> {
@@ -62,6 +66,8 @@ function sessionHaystack(session: Searchable): string {
     session.description,
     [session.command ?? '', ...(session.args ?? [])].join(' '),
     session.parentAgent,
+    session.parentSessionTitle,
+    session.harness,
     session.id,
   ]
     .filter((part): part is string => typeof part === 'string')

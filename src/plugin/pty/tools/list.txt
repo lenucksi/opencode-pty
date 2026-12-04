@@ -1,5 +1,9 @@
-Lists all PTY sessions (active and exited) with their status, PID, line count,
-character count and current terminal size.
+Lists PTY sessions (active and exited) with their status, PID, line count,
+character count and current terminal size. A session with a large character count
+but almost no lines is painting a screen; `pty_screen` returns what that screen
+looks like.
 
-A session with a large character count but almost no lines is painting a screen;
-`pty_screen` returns what that screen looks like.
+A machine with a long archive is NOT dumped wholesale: at most 50 sessions are
+listed, running first. Use `pattern` (a case-insensitive substring over title,
+description, command, agent and id), `status` and `limit` (up to 200) to narrow
+the answer. The result says how many sessions matched and how many were omitted.

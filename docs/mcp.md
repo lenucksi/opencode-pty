@@ -91,7 +91,7 @@ four. Nothing is written without `--write`.
 | `pty_write`   | sends input to a running session                          |
 | `pty_sendkey` | sends a named key (Enter, Tab, C-c, F5) instead of bytes  |
 | `pty_read`    | reads the output, with paging and a pattern filter        |
-| `pty_list`    | lists the sessions, running and finished                  |
+| `pty_list`    | lists sessions; `pattern`, `status`, `limit` narrow it    |
 | `pty_wait`    | waits for a session to end and answers with the exit code |
 | `pty_resize`  | changes the geometry of a running session                 |
 | `pty_screen`  | renders the screen the program currently draws            |
@@ -133,7 +133,25 @@ configuration (`permission.bash` and friends - the same patterns, the same
 semantics). Both the **global** config and the **project's** `opencode.json` or
 `.opencode/opencode.json` are read; a project-local allow rule is enough without
 touching the global file. `~/.config/opencode-pty/permissions.json`, when it
-exists, adds rules for a machine that has no OpenCode config at all.
+exists, adds rules for a machine that has no OpenCode config at all. A harness
+that cannot write either file can put rules straight into its `mcpServers`
+entry:
+
+```json
+{
+  "mcpServers": {
+    "pty": {
+      "command": "/path/to/agentterm-mcp",
+      "env": { "PTY_PERMISSION": "{\"bash\":{\"*\":\"allow\"}}" }
+    }
+  }
+}
+```
+
+The value accepts the same `permission` object or a list of
+`{action, resource, effect}` rules. A refusal now names the working directory,
+the files that were read and this env var, so a harness can diagnose its own
+denial instead of guessing.
 
 - a command an `allow` rule covers runs,
 - a command a `deny` rule covers is refused,

@@ -29,6 +29,8 @@ export interface PolicyAuthorizerOptions {
   readonly rules?: readonly PolicyRule[]
   /** The project directory whose configuration counts as the project's. */
   readonly projectDirectory?: string
+  /** What a route without a host can tell the caller when it refuses. */
+  readonly diagnosis?: string
   /**
    * What a command that matches no rule gets.
    *
@@ -43,10 +45,12 @@ export interface PolicyAuthorizerOptions {
 export class PolicyAuthorizer implements PermissionAuthorizer {
   private readonly rules: readonly PolicyRule[]
   private readonly defaultEffect: PolicyEffect
+  private readonly diagnosis: string
 
   constructor(options: PolicyAuthorizerOptions = {}) {
     this.rules = options.rules ?? readPolicyFromConfigs(policyConfigPaths(options.projectDirectory))
     this.defaultEffect = options.defaultEffect ?? 'allow'
+    this.diagnosis = options.diagnosis ?? ''
     logPtyEvent('info', `permission policy loaded: ${this.rules.length} rule(s)`, {
       rules: this.rules,
     })
@@ -68,14 +72,15 @@ export class PolicyAuthorizer implements PermissionAuthorizer {
    */
   private decide(action: string, resource: string): void {
     const effect = evaluatePolicy(this.rules, action, resource, this.defaultEffect)
+    const suffix = this.diagnosis.length > 0 ? ` (${this.diagnosis})` : ''
     if (effect === 'allow') return
     if (effect === 'deny') {
       throw new Error(
-        `PTY spawn denied: "${resource}" is denied by the permission policy (${action}).`
+        `PTY spawn denied: "${resource}" is denied by the permission policy (${action}).${suffix}`
       )
     }
     throw new Error(
-      `PTY spawn denied: "${resource}" needs approval (${action}), and this route cannot ask. Allow it in the permission policy.`
+      `PTY spawn denied: "${resource}" needs approval (${action}), and this route cannot ask. Allow it in the permission policy.${suffix}`
     )
   }
 }
