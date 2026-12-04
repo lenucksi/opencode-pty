@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The web sidebar can be resized.** Drag the separator beside it; the width is
   persisted with the other UI preferences and the terminal pane follows through
   the existing resize path.
+- **A session shows where it came from.** The row carries an `OC` badge for the
+  OpenCode plugin or a harness letter from MCP's `initialize` handshake (e.g.
+  `C` for Claude Code), with the full sentence in the tooltip.
 
 ### Fixed
 

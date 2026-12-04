@@ -8,6 +8,7 @@ import {
   parentSessionGroupTitle,
   sessionCommandLine,
   sessionDetailLine,
+  sessionOrigin,
   sessionSidebarMeta,
   sessionTiming,
   sessionTooltip,
@@ -178,6 +179,28 @@ describe('groupSessionsByParent', () => {
     expect(groups).toHaveLength(1)
     expect(groups[0]?.key).toBe('')
     expect(groups[0]?.parentSessionId).toBeUndefined()
+  })
+})
+
+describe('sessionOrigin', () => {
+  it('names the OpenCode plugin and the agent that started a session', () => {
+    expect(sessionOrigin({ source: 'opencode', parentAgent: 'build' })).toEqual({
+      icon: 'OC',
+      label: 'Started by the OpenCode plugin (build agent)',
+    })
+  })
+
+  it('names the MCP harness from initialize', () => {
+    expect(sessionOrigin({ source: 'mcp', harness: 'claude-code' })).toEqual({
+      icon: 'C',
+      label: 'Started through MCP by claude-code',
+    })
+    expect(sessionOrigin({ source: 'mcp', harness: 'codex' })?.icon).toBe('X')
+    expect(sessionOrigin({ source: 'mcp' })?.icon).toBe('M')
+  })
+
+  it('has no marker for legacy sessions with no recorded origin', () => {
+    expect(sessionOrigin({})).toBeNull()
   })
 })
 

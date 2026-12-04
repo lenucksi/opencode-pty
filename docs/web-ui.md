@@ -5,7 +5,11 @@
 This plugin includes a modern React-based web interface for monitoring and interacting with PTY sessions.
 
 The session sidebar can be resized by dragging the separator beside it; the
-width is kept as a UI preference. The terminal pane follows automatically — its
+width is kept as a UI preference. Each row also carries a small origin badge:
+`OC` for sessions started by the OpenCode plugin (with the agent in the tooltip),
+or the harness letter for sessions started through MCP (`C` for Claude Code, `X`
+for Codex). Legacy rows without a recorded origin show no badge.
+The terminal pane follows automatically — its
 ResizeObserver reports the new geometry to the PTY, so the process behind the
 screen runs at the size it is drawn at.
 

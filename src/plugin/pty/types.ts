@@ -56,6 +56,10 @@ export interface PTYSession {
   parentAgent?: string
   /** Readable title of the OpenCode conversation that requested this PTY. */
   parentSessionTitle?: string
+  /** Which surface started this PTY: the OpenCode plugin or an MCP harness. */
+  source?: 'opencode' | 'mcp'
+  /** MCP client name from initialize, when the source is an MCP harness. */
+  harness?: string
   notifyOnExit: boolean
   timeoutSeconds?: number
   timedOut: boolean
@@ -104,6 +108,10 @@ export interface PTYSessionInfo {
   parentAgent?: string
   /** Readable title of the OpenCode conversation that requested this PTY. */
   parentSessionTitle?: string
+  /** Which surface started this PTY: the OpenCode plugin or an MCP harness. */
+  source?: 'opencode' | 'mcp'
+  /** MCP client name from initialize, when the source is an MCP harness. */
+  harness?: string
   /** ISO timestamp of the end, when the session is no longer running. */
   endedAt?: string
   /**
@@ -155,6 +163,10 @@ export interface SpawnOptions {
   parentAgent?: string
   /** Readable title of the OpenCode conversation that requested this PTY. */
   parentSessionTitle?: string
+  /** Which surface started this PTY: the OpenCode plugin or an MCP harness. */
+  source?: 'opencode' | 'mcp'
+  /** MCP client name from initialize, when the source is an MCP harness. */
+  harness?: string
   notifyOnExit?: boolean
   timeoutSeconds?: number
   /** Terminal columns to start with; defaults to the last size a client reported. */

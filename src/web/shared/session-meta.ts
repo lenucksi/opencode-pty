@@ -265,6 +265,37 @@ export function groupSessionsByParent<T extends ParentGrouped>(
   return [...groups.values()]
 }
 
+/** A compact origin marker for a session row; null for legacy rows with no record. */
+export interface SessionOrigin {
+  readonly icon: string
+  readonly label: string
+}
+
+function harnessIcon(name: string): string {
+  if (/claude/i.test(name)) return 'C'
+  if (/codex/i.test(name)) return 'X'
+  if (/opencode/i.test(name)) return 'OC'
+  if (/mcp/i.test(name)) return 'M'
+  return name.slice(0, 1).toUpperCase() || 'M'
+}
+
+/** Who started this PTY, and through which surface. */
+export function sessionOrigin(session: {
+  readonly source?: string
+  readonly harness?: string
+  readonly parentAgent?: string
+}): SessionOrigin | null {
+  if (session.source === 'mcp') {
+    const name = session.harness ?? 'an MCP client'
+    return { icon: harnessIcon(name), label: `Started through MCP by ${name}` }
+  }
+  if (session.source === 'opencode') {
+    const agent = session.parentAgent ? ` (${session.parentAgent} agent)` : ''
+    return { icon: 'OC', label: `Started by the OpenCode plugin${agent}` }
+  }
+  return null
+}
+
 /** Human-readable group heading, falling back when the parent no longer exists. */
 export function parentSessionGroupTitle<T extends ParentGrouped>(
   group: PTYSessionGroup<T>,

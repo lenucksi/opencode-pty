@@ -567,6 +567,20 @@ body {
   display: flex;
   justify-content: space-between;
 }
+/* The origin is a glyph AND a label: colour alone would not say which surface
+ * started the process, and the tooltip carries the full sentence. */
+.origin-badge {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--fg-muted);
+  background: var(--bg-elevated);
+}
+
 .status-badge {
   padding: 2px 8px;
   border-radius: 12px;

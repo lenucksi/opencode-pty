@@ -30,6 +30,7 @@ import {
 import { handleShowServerUrlCommand } from '../v2/commands.ts'
 import { ptyTools, type PTYToolName } from '../plugin/pty/tools/all.ts'
 import { describeForRoute } from '../plugin/pty/tools/description.ts'
+import { setHarness } from '../plugin/pty/tools/route-meta.ts'
 import { toolInputSchema } from '../v2/tools.ts'
 import { PTY_USAGE_SKILL } from '../v2/skill.ts'
 
@@ -171,6 +172,9 @@ export function createMcpServer(): Server {
   }))
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    // The harness name arrives with initialize; capture it before the tool
+    // spawns anything so the session records where it came from.
+    setHarness(server.getClientVersion()?.name)
     const name = request.params.name
     if (name === WEBUI_TOOL.name) {
       try {

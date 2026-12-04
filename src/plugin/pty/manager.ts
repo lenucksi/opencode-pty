@@ -306,7 +306,13 @@ export class PTYManager {
   /** Session info plus the fields the archive needs to reach the parent later. */
   private persistInput(
     info: PTYSessionInfo,
-    parent: { parentSessionId?: string; parentAgent?: string; parentSessionTitle?: string }
+    parent: {
+      parentSessionId?: string
+      parentAgent?: string
+      parentSessionTitle?: string
+      source?: 'opencode' | 'mcp'
+      harness?: string
+    }
   ): PersistSessionInput {
     return {
       ...info,
@@ -315,6 +321,8 @@ export class PTYManager {
       ...(parent.parentSessionTitle === undefined
         ? {}
         : { parentSessionTitle: parent.parentSessionTitle }),
+      ...(parent.source === undefined ? {} : { source: parent.source }),
+      ...(parent.harness === undefined ? {} : { harness: parent.harness }),
     }
   }
 

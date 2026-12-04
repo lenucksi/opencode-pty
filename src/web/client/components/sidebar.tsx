@@ -7,6 +7,7 @@ import {
   type PTYSessionGroup,
   parentSessionGroupTitle,
   sessionCommandLine,
+  sessionOrigin,
   sessionSidebarMeta,
   sessionTooltip,
 } from '../../shared/session-meta.ts'
@@ -86,6 +87,7 @@ function SessionItem({
   onToggleSelected: (session: PTYSessionInfo) => void
 }) {
   const label = sessionLabel(session)
+  const origin = sessionOrigin(session)
   const canKill = session.status === 'running'
   const isFinished = session.status === 'exited' || session.status === 'killed'
 
@@ -117,6 +119,16 @@ function SessionItem({
           <span className="session-command" title={sessionTooltip(session)}>
             {sessionCommandLine(session)}
           </span>
+          {origin ? (
+            <span
+              className="origin-badge"
+              role="img"
+              title={origin.label}
+              aria-label={origin.label}
+            >
+              {origin.icon}
+            </span>
+          ) : null}
           <span className={`status-badge status-${session.status}`}>{session.status}</span>
         </div>
         <div className="session-meta" title={sessionTooltip(session)}>

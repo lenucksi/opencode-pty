@@ -18,6 +18,7 @@ import { resolveParentSessionTitles } from '../parent-session-title.ts'
 import { checkCommandPermission, checkWorkdirPermission } from '../permissions.ts'
 import { describeError } from '../utils.ts'
 import { getToolRoute, type ToolRoute } from './description.ts'
+import { currentHarness } from './route-meta.ts'
 import DESCRIPTION from './spawn.txt'
 
 /**
@@ -230,6 +231,8 @@ export const ptySpawn = tool({
           parentSessionId: sessionId,
           parentAgent: ctx.agent,
           parentSessionTitle,
+          source: getToolRoute(),
+          harness: currentHarness(),
           notifyOnExit: args.notifyOnExit,
           timeoutSeconds: args.timeoutSeconds,
           cols: args.cols,

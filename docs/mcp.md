@@ -43,6 +43,8 @@ The compiled server has no source tree to hand the daemon, so it starts its own
 daemon as `agentterm-mcp --daemon`. Everything else is unchanged: same socket,
 same archive, same shared sessions with the OpenCode plugin and the web UI.
 Rebuild the binary after a code change and per target platform (linux-x64 here).
+Sessions spawned through this server carry the harness name from `initialize`;
+the web UI shows it as a badge beside each session.
 
 The route has no plugin options, so display-filter handling is configured through
 the server's environment: `"env": { "PTY_OUTPUT_FILTER": "warn" }` with `off`,
