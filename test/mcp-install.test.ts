@@ -105,13 +105,13 @@ describe('merging an existing opencode.json', () => {
     const existing = JSON.stringify({
       model: 'x/y',
       plugin: ['other-plugin'],
-      permission: { bash: { 'rm *': 'deny' } },
+      permissions: [{ action: 'shell', resource: 'rm *', effect: 'deny' }],
     })
 
     const merged = JSON.parse(mergeOpencodeConfig(existing)) as Record<string, unknown>
 
     expect(merged.model).toBe('x/y')
-    expect(merged.permission).toEqual({ bash: { 'rm *': 'deny' } })
+    expect(merged.permissions).toEqual([{ action: 'shell', resource: 'rm *', effect: 'deny' }])
     expect(merged.plugin).toEqual(['other-plugin', { package: PACKAGE_NAME }])
   })
 

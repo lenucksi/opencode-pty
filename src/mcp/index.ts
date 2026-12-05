@@ -67,7 +67,7 @@ export function policyAuthorizerOptions(projectDirectory: string = process.cwd()
     projectDirectory,
     diagnosis:
       `cwd: ${projectDirectory}; policy files: ${paths.join(', ')}; ` +
-      `set PTY_PERMISSION='{"bash":{"*":"allow"}}' in the mcpServers env block to allow commands`,
+      `set PTY_PERMISSION='[{"action":"shell","resource":"*","effect":"allow"}]' in the mcpServers env block to allow commands`,
   }
 }
 

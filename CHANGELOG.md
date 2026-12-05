@@ -37,10 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The compiled MCP binary serves the web UI from embedded assets (no `/dist/web`
   on the filesystem) and accepts the harness's own project directory as a workdir
   without an extra `external_directory` rule.
-- The MCP permission gate now reads the project's `opencode.json` /
-  `.opencode/opencode.json` in addition to the global config, and an optional
-  `~/.config/opencode-pty/permissions.json`. Previously a project-local allow
-  rule was ignored and every command was refused.
+- The MCP permission gate now reads the V2 `permissions` array (mapping
+  `shell` to `bash`), including global and project config; the V1 `permission`
+  map is no longer accepted. A `sudo*` deny overrides a `*` allow.
 - Group headings keep a readable name: the parent conversation's title is
   resolved at spawn and stored with the session, so archived and MCP sessions no
   longer show `Session ses_…`.

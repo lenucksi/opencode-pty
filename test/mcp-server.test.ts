@@ -68,7 +68,7 @@ function machine(): { runtimeDir: string; stateDir: string; configHome: string }
   // testing the refusal.
   writeFileSync(
     join(configHome, 'opencode', 'opencode.json'),
-    JSON.stringify({ permission: { bash: { '*': 'allow' } } })
+    JSON.stringify({ permissions: [{ action: 'shell', resource: '*', effect: 'allow' }] })
   )
   return { runtimeDir, stateDir, configHome }
 }
@@ -125,11 +125,13 @@ describe('the MCP policy sources', () => {
       mkdirSync(join(project, '.opencode'), { recursive: true })
       writeFileSync(
         join(configHome, 'opencode', 'opencode.json'),
-        JSON.stringify({ permission: { bash: { 'rm *': 'deny' } } })
+        JSON.stringify({ permissions: [{ action: 'shell', resource: 'rm *', effect: 'deny' }] })
       )
       writeFileSync(
         join(project, '.opencode', 'opencode.json'),
-        JSON.stringify({ permission: { bash: { 'printf *': 'allow' } } })
+        JSON.stringify({
+          permissions: [{ action: 'shell', resource: 'printf *', effect: 'allow' }],
+        })
       )
       process.env.XDG_CONFIG_HOME = configHome
       const authorizer = new PolicyAuthorizer(policyAuthorizerOptions(project))
@@ -343,7 +345,7 @@ describe('the MCP server', () => {
     // A policy that says nothing: the route's default is to refuse.
     writeFileSync(
       join(m.configHome, 'opencode', 'opencode.json'),
-      JSON.stringify({ permission: { bash: { 'rm -rf *': 'deny' } } })
+      JSON.stringify({ permissions: [{ action: 'shell', resource: 'rm -rf *', effect: 'deny' }] })
     )
     const transport = new StdioClientTransport({
       command: 'bun',

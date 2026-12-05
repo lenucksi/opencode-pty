@@ -43,18 +43,16 @@ and reported through `warn`.
 
 ### Permissions
 
-This plugin respects OpenCode's [permission settings](https://opencode.ai/docs/permissions/) for the `bash` tool. Commands spawned via `pty_spawn` are checked against your `permission.bash` configuration.
+This plugin respects OpenCode's [permission settings](https://opencode.ai/docs/permissions/) for the `bash` tool. Commands spawned via `pty_spawn` are checked against your `permissions` rules for the `shell` action.
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "permission": {
-    "bash": {
-      "bun *": "allow",
-      "git push": "deny",
-      "terraform *": "deny"
-    }
-  }
+  "permissions": [
+    { "action": "shell", "resource": "bun *", "effect": "allow" },
+    { "action": "shell", "resource": "git push", "effect": "deny" },
+    { "action": "shell", "resource": "terraform *", "effect": "deny" }
+  ]
 }
 ```
 
@@ -72,14 +70,12 @@ This plugin respects OpenCode's [permission settings](https://opencode.ai/docs/p
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "permission": {
-    "bash": {
-      "bun run dev": "allow",
-      "bun run build": "allow",
-      "bun test *": "allow",
-      "cargo *": "allow",
-      "python *": "allow"
-    }
-  }
+  "permissions": [
+    { "action": "shell", "resource": "bun run dev", "effect": "allow" },
+    { "action": "shell", "resource": "bun run build", "effect": "allow" },
+    { "action": "shell", "resource": "bun test *", "effect": "allow" },
+    { "action": "shell", "resource": "cargo *", "effect": "allow" },
+    { "action": "shell", "resource": "python *", "effect": "allow" }
+  ]
 }
 ```

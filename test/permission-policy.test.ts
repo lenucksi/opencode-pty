@@ -35,49 +35,66 @@ function configFile(content: unknown): string {
 }
 
 describe('policyFromEnv', () => {
-  it('accepts the permission-shaped object a harness can inline', () => {
-    expect(policyFromEnv({ PTY_PERMISSION: '{"bash":{"ls":"allow"}}' })).toEqual([
-      { action: 'bash', resource: 'ls', effect: 'allow' },
-    ])
-  })
-
-  it('accepts an explicit rule list and ignores malformed values', () => {
+  it('accepts the V2 permissions array a harness can inline', () => {
     expect(
       policyFromEnv({
-        PTY_PERMISSION: '[{"action":"bash","resource":"*","effect":"allow"}]',
+        PTY_PERMISSION: '[{"action":"shell","resource":"git *","effect":"allow"}]',
+      })
+    ).toEqual([{ action: 'bash', resource: 'git *', effect: 'allow' }])
+    expect(
+      policyFromEnv({
+        PTY_PERMISSION: '{"permissions":[{"action":"shell","resource":"*","effect":"allow"}]}',
       })
     ).toEqual([{ action: 'bash', resource: '*', effect: 'allow' }])
+  })
+
+  it('ignores the old V1 map and malformed values', () => {
+    expect(policyFromEnv({ PTY_PERMISSION: '{"bash":{"ls":"allow"}}' })).toEqual([])
     expect(policyFromEnv({ PTY_PERMISSION: 'not json' })).toEqual([])
-    expect(policyFromEnv({ PTY_PERMISSION: '[]' })).toEqual([])
     expect(policyFromEnv({})).toEqual([])
   })
 })
 
 describe('the permission policy', () => {
   describe('reading the rules', () => {
-    it('reads the shapes the host reads', () => {
-      expect(policyFromConfig({ permission: 'deny' })).toEqual([
-        { action: '*', resource: '*', effect: 'deny' },
-      ])
-      expect(policyFromConfig({ permission: { bash: 'allow' } })).toEqual([
-        { action: 'bash', resource: '*', effect: 'allow' },
-      ])
+    it('reads the V2 permissions array and maps shell to bash', () => {
       expect(
-        policyFromConfig({ permission: { bash: { 'git *': 'allow', 'rm -rf *': 'deny' } } })
+        policyFromConfig({
+          permissions: [
+            { action: 'shell', resource: 'git *', effect: 'allow' },
+            { action: 'shell', resource: 'sudo*', effect: 'deny' },
+            { action: 'external_directory', resource: '/elsewhere', effect: 'deny' },
+          ],
+        })
       ).toEqual([
         { action: 'bash', resource: 'git *', effect: 'allow' },
-        { action: 'bash', resource: 'rm -rf *', effect: 'deny' },
+        { action: 'bash', resource: 'sudo*', effect: 'deny' },
+        { action: 'external_directory', resource: '/elsewhere', effect: 'deny' },
       ])
     })
 
-    it('has no rules when there is no permission block', () => {
+    it('accepts a resource list', () => {
+      expect(
+        policyFromConfig({
+          permissions: [{ action: 'shell', resource: ['ls', 'git *'], effect: 'allow' }],
+        })
+      ).toEqual([
+        { action: 'bash', resource: 'ls', effect: 'allow' },
+        { action: 'bash', resource: 'git *', effect: 'allow' },
+      ])
+    })
+
+    it('has no rules when there is no V2 permissions array', () => {
       expect(policyFromConfig({})).toEqual([])
       expect(policyFromConfig(undefined)).toEqual([])
-      expect(policyFromConfig({ permission: { bash: 'maybe' } })).toEqual([])
+      expect(policyFromConfig({ permission: { bash: { 'git *': 'allow' } } })).toEqual([])
+      expect(policyFromConfig({ permissions: [{ action: 'shell', resource: '*' }] })).toEqual([])
     })
 
     it('reads the rules of the configuration files on this machine', () => {
-      const path = configFile({ permission: { bash: { 'git *': 'allow' } } })
+      const path = configFile({
+        permissions: [{ action: 'shell', resource: 'git *', effect: 'allow' }],
+      })
       expect(readPolicyFromConfigs([path])).toEqual([
         { action: 'bash', resource: 'git *', effect: 'allow' },
       ])
@@ -107,6 +124,22 @@ describe('the permission policy', () => {
   })
 
   describe('the authorizer', () => {
+    it('lets a shell allow-all stand, with a more specific deny on top', async () => {
+      const authorizer = new PolicyAuthorizer({
+        rules: policyFromConfig({
+          permissions: [
+            { action: 'shell', resource: '*', effect: 'allow' },
+            { action: 'shell', resource: 'sudo*', effect: 'deny' },
+          ],
+        }),
+        defaultEffect: 'deny',
+      })
+      await expect(authorizer.checkCommand('git', ['log'])).resolves.toBeUndefined()
+      await expect(authorizer.checkCommand('sudo', ['-n', 'true'])).rejects.toThrow(
+        'denied by the permission policy'
+      )
+    })
+
     it('allows what the rules allow', async () => {
       const authorizer = new PolicyAuthorizer({
         rules: [{ action: 'bash', resource: 'git *', effect: 'allow' }],

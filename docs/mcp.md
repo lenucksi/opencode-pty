@@ -129,8 +129,7 @@ The OpenCode plugin asks the **host** whether a command may run: the host knows
 its own rules, and it prompts the user. An MCP server has no host to ask.
 
 So the MCP route enforces a **policy** of its own, read from your OpenCode
-configuration (`permission.bash` and friends - the same patterns, the same
-semantics). Both the **global** config and the **project's** `opencode.json` or
+configuration (`permissions` array, `shell` and `external_directory` actions - the same patterns, the same semantics). Both the **global** config and the **project's** `opencode.json` or
 `.opencode/opencode.json` are read; a project-local allow rule is enough without
 touching the global file. `~/.config/opencode-pty/permissions.json`, when it
 exists, adds rules for a machine that has no OpenCode config at all. A harness
@@ -142,16 +141,16 @@ entry:
   "mcpServers": {
     "pty": {
       "command": "/path/to/agentterm-mcp",
-      "env": { "PTY_PERMISSION": "{\"bash\":{\"*\":\"allow\"}}" }
+      "env": {
+        "PTY_PERMISSION": "[{\"action\":\"shell\",\"resource\":\"*\",\"effect\":\"allow\"}]"
+      }
     }
   }
 }
 ```
 
-The value accepts the same `permission` object or a list of
-`{action, resource, effect}` rules. A refusal now names the working directory,
-the files that were read and this env var, so a harness can diagnose its own
-denial instead of guessing.
+The value accepts the same V2 rule array (or `{"permissions":[…]}`). A refusal
+now names the working directory, the files that were read and this env var.
 
 - a command an `allow` rule covers runs,
 - a command a `deny` rule covers is refused,

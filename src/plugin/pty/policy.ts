@@ -9,7 +9,8 @@
  *
  * The semantics are the host's, deliberately: the most specific matching pattern
  * wins, and a command that matches nothing is not allowed. A user who wrote
- * `"git *": "allow"` in their OpenCode configuration wrote it for this too.
+ * `{"action":"shell","resource":"git *","effect":"allow"}` in their OpenCode
+ * configuration wrote it for this too: `shell` is the host's name, `bash` ours.
  */
 
 import { existsSync, readFileSync } from 'node:fs'
@@ -34,59 +35,59 @@ export interface PolicyRule {
 export const POLICY_ENV = 'PTY_PERMISSION'
 
 /**
- * Rules supplied inline by a harness, in one of two shapes:
- * `{"bash":{"ls":"allow"}}` or `[{"action":"bash","resource":"ls","effect":"allow"}]`.
- * A malformed value yields no rules - the route's default remains refuse.
+ * Rules supplied inline by a harness, in the V2 shape:
+ * `[{"action":"shell","resource":"git *","effect":"allow"}]` or the same list
+ * under a `permissions` key. A malformed value yields no rules - the route's
+ * default remains refuse.
  */
 export function policyFromEnv(env: NodeJS.ProcessEnv = process.env): PolicyRule[] {
   const raw = env[POLICY_ENV]
   if (raw === undefined || raw.trim() === '') return []
   try {
     const parsed: unknown = JSON.parse(raw)
-    if (Array.isArray(parsed)) {
-      return parsed.filter((rule): rule is PolicyRule => {
-        if (typeof rule !== 'object' || rule === null) return false
-        const candidate = rule as Record<string, unknown>
-        return (
-          typeof candidate.action === 'string' &&
-          typeof candidate.resource === 'string' &&
-          (candidate.effect === 'allow' ||
-            candidate.effect === 'deny' ||
-            candidate.effect === 'ask')
-        )
-      })
+    if (Array.isArray(parsed)) return rulesFromArray(parsed)
+    if (typeof parsed === 'object' && parsed !== null) {
+      const list = (parsed as { permissions?: unknown }).permissions
+      if (Array.isArray(list)) return rulesFromArray(list)
     }
-    return policyFromConfig({ permission: parsed })
+    return []
   } catch {
     return []
   }
 }
 
 /**
- * The rules of a configuration's `permission` block.
- *
- * The same shape the host reads: a single effect for everything, or one per action,
- * and inside an action one effect for everything or one per pattern.
+ * The rules of a V2 configuration's `permissions` array. V1's `permission` map
+ * is gone: OpenCode 2.x writes the array, and reading both shapes would let a
+ * stale file keep saying something the host itself no longer says.
  */
 export function policyFromConfig(config: unknown): PolicyRule[] {
+  if (Array.isArray(config)) return rulesFromArray(config)
   if (typeof config !== 'object' || config === null) return []
-  const block = (config as { permission?: unknown }).permission
-  if (typeof block === 'string') {
-    const effect = asEffect(block)
-    return effect === null ? [] : [{ action: '*', resource: '*', effect }]
-  }
-  if (typeof block !== 'object' || block === null) return []
+  const list = (config as { permissions?: unknown }).permissions
+  return Array.isArray(list) ? rulesFromArray(list) : []
+}
+
+/** The host's `shell` action is the one our `pty_spawn` checks as `bash`. */
+function policyAction(name: string): string {
+  return name === 'shell' ? 'bash' : name
+}
+
+function rulesFromArray(value: readonly unknown[]): PolicyRule[] {
   const rules: PolicyRule[] = []
-  for (const [action, value] of Object.entries(block as Record<string, unknown>)) {
-    if (typeof value === 'string') {
-      const effect = asEffect(value)
-      if (effect !== null) rules.push({ action, resource: '*', effect })
-      continue
-    }
-    if (typeof value !== 'object' || value === null) continue
-    for (const [resource, raw] of Object.entries(value as Record<string, unknown>)) {
-      const effect = asEffect(raw)
-      if (effect !== null) rules.push({ action, resource, effect })
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null) continue
+    const candidate = entry as Record<string, unknown>
+    const effect = asEffect(candidate.effect)
+    if (effect === null || typeof candidate.action !== 'string') continue
+    const resources =
+      typeof candidate.resource === 'string'
+        ? [candidate.resource]
+        : Array.isArray(candidate.resource)
+          ? candidate.resource.filter((item): item is string => typeof item === 'string')
+          : []
+    for (const resource of resources) {
+      rules.push({ action: policyAction(candidate.action), resource, effect })
     }
   }
   return rules
