@@ -115,11 +115,11 @@
     "build:licenses": "bun scripts/licenses.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
-    "@opencode/plugin": "2.4.3",
-    "@opencode/theme": "2.4.3",
-    "@opentui/core": "0.9.9",
-    "@opentui/solid": "0.9.9",
+    "@biomejs/biome": "2.6.10",
+    "@opencode/plugin": "2.4.4",
+    "@opencode/theme": "2.4.4",
+    "@opentui/core": "0.9.13",
+    "@opentui/solid": "0.9.13",
     "@playwright/test": "1.65.2",
     "@types/bun": "1.4.5",
     "@types/react": "^19.3.3",
@@ -127,7 +127,7 @@
     "@vitejs/plugin-react": "6.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "solid-js": "1.9.19",
+    "solid-js": "1.9.20",
     "typescript": "^7.0.2",
     "vite": "8.4.1"
   },
