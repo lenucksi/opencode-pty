@@ -255,10 +255,10 @@ export const TEMPORARY_FRESHNESS_PINS = [
   },
   {
     names: ['@opentui/core', '@opentui/solid'],
-    version: '0.9.12',
+    version: '0.9.13',
     expires: '2026-12-15',
     reason:
-      '@opencode/theme@2.4.4 depends on @opentui/core exactly 0.9.12, and the host rewrites plugin imports onto the copy it bundles. Our dev and peer floor cannot move ahead of that host; recheck when the installed host refreshes its theme/core.',
+      '@opencode/theme@2.4.5 depends on @opentui/core exactly 0.9.13, and the host rewrites plugin imports onto the copy it bundles. Our dev and peer floor cannot move ahead of that host; recheck when the installed host refreshes its theme/core.',
   },
 ] as const
 

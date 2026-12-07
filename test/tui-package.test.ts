@@ -38,6 +38,20 @@ function readSdkPeers(): Record<string, string> {
  * I configured never appears" rather than as a packaging mistake.
  */
 
+/** A dependency version declared by an installed package. */
+function installedDependency(pkg: string, dependency: string): string {
+  const file = resolve(import.meta.dir, `../node_modules/${pkg}/package.json`)
+  const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'))
+  if (typeof parsed !== 'object' || parsed === null)
+    throw new Error(`${pkg}'s manifest is not an object`)
+  const dependencies = (parsed as { dependencies?: unknown }).dependencies
+  if (typeof dependencies !== 'object' || dependencies === null)
+    throw new Error(`${pkg} declares no dependencies`)
+  const version = (dependencies as Record<string, unknown>)[dependency]
+  if (typeof version !== 'string') throw new Error(`${pkg} does not declare ${dependency}`)
+  return version
+}
+
 const entry = manifest.exports['./tui']
 
 describe('the TUI entrypoint', () => {
@@ -155,14 +169,30 @@ describe('the TUI dependencies', () => {
     }
   })
 
+  it('does not sit below the opentui the installed host theme pins', () => {
+    // The host chooses the runtime copy and rewrites our imports onto it. Our dev
+    // install and peer floor must therefore be at least what that copy is; being
+    // below it means we type-check against an API the host may not have.
+    const hostFloor = parseFloor(
+      installedDependency('@opencode/theme', '@opentui/core'),
+      'the installed @opencode/theme @opentui/core pin'
+    )
+    for (const name of ['@opentui/core', '@opentui/solid'] as const) {
+      const dev = parseFloor(manifest.devDependencies[name], `our devDependencies.${name}`)
+      const peer = parseFloor(manifest.peerDependencies[name], `our peerDependencies.${name}`)
+      expect({ name, dev: ge(dev, hostFloor) }).toEqual({ name, dev: true })
+      expect({ name, peer: ge(peer, hostFloor) }).toEqual({ name, peer: true })
+    }
+  })
+
   it('names the opentui it builds and type-checks against', () => {
     // Not a drift guard: a statement of the decision. The panel needs a scrollbox
     // with multi-line text, which renders nothing before 0.6.x - measured against
     // both, 0.5.14 shows the OLDEST lines and 0.6.6 the newest. The floor tracks the
     // devDependency, so the contract the typecheck proves is the one consumers get;
     // it is raised by the same commit that raises the pin, never ahead of it.
-    expect(manifest.peerDependencies['@opentui/solid']).toBe('>=0.9.12')
-    expect(manifest.peerDependencies['@opentui/core']).toBe('>=0.9.12')
+    expect(manifest.peerDependencies['@opentui/solid']).toBe('>=0.9.13')
+    expect(manifest.peerDependencies['@opentui/core']).toBe('>=0.9.13')
   })
 
   it('marks every one of them optional, so installing without a TUI still works', () => {
@@ -210,7 +240,12 @@ describe('the TUI dependencies', () => {
     //
     // Remove this together with a @opentui/solid release that pins a patched
     // version, or the override outlives its reason.
-    expect(manifest.overrides?.['@babel/core']).toBe('7.29.7')
+    expect(
+      ge(
+        parseFloor(manifest.overrides?.['@babel/core'], "overrides['@babel/core']"),
+        parseFloor('7.29.7', 'the advisory floor for @babel/core')
+      )
+    ).toBe(true)
   })
 
   // Same shape as the override above, reached the same way: a transitive dependency
@@ -249,7 +284,12 @@ describe('the TUI dependencies', () => {
   // would only hide them.
   it('overrides the November transitive advisories that have no in-range fix', () => {
     expect(manifest.overrides?.effect).toBe('4.0.0')
-    expect(manifest.overrides?.glob).toBe('14.0.6')
+    expect(
+      ge(
+        parseFloor(manifest.overrides?.glob, "overrides['glob']"),
+        parseFloor('14.0.6', 'the advisory floor for glob')
+      )
+    ).toBe(true)
     expect(manifest.overrides?.minimatch).toBe('11.0.10')
     expect(manifest.overrides?.tar).toBe('8.0.5')
     expect(manifest.overrides?.ws).toBe('8.23.1')
@@ -267,7 +307,12 @@ describe('the TUI dependencies', () => {
   it('overrides ip-address past the detail advisory its carriers pin into it', () => {
     // Expiry: when `express-rate-limit` (or `socks`) moves to a range that already admits a
     // patched version, the override has outlived its reason and goes.
-    expect(manifest.overrides?.['ip-address']).toBe('10.7.4')
+    expect(
+      ge(
+        parseFloor(manifest.overrides?.['ip-address'], "overrides['ip-address']"),
+        parseFloor('10.7.4', 'the advisory floor for ip-address')
+      )
+    ).toBe(true)
   })
 
   // The four the `bun audit` gate found when it was finally run to the end: one

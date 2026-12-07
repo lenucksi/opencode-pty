@@ -24,9 +24,9 @@ describe('temporary freshness pins', () => {
     for (const entry of TEMPORARY_FRESHNESS_PINS) {
       for (const name of entry.names) expect(held).toContain(name)
     }
-    // OpenTUI is held again: @opencode/theme@2.4.4 depends on @opentui/core
-    // exactly 0.9.12, and the host rewrites plugin imports onto the copy it
-    // bundles. 0.9.13 is newer than that host.
+    // OpenTUI is held again: @opencode/theme@2.4.5 depends on @opentui/core
+    // exactly 0.9.13, and the host rewrites plugin imports onto the copy it
+    // bundles. 0.9.14+ is newer than that host.
     expect(held).toContain('@opentui/core')
     expect(held).toContain('@opentui/solid')
     expect(excusePinnedDependencies([coreRow, solidRow, otherRow], held)).toEqual([otherRow])
