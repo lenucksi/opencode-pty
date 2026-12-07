@@ -20,6 +20,23 @@ afterAll(() => {
   manager.clearAllSessions()
 })
 
+/**
+ * Wait for the checkpoint that makes the replay complete.
+ *
+ * The scheduled checkpoint render is asynchronous; a fixed sleep is a race under
+ * load. Poll the snapshot with a generous deadline instead of guessing how long
+ * the renderer takes.
+ */
+async function waitForScreen(id: string) {
+  let snapshot = await manager.screen(id, { cols: 80, rows: 24, scrollback: 2000 })
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    if (snapshot?.partial === false) return snapshot
+    await Bun.sleep(50)
+    snapshot = await manager.screen(id, { cols: 80, rows: 24, scrollback: 2000 })
+  }
+  return snapshot
+}
+
 describe('manager.screen with a truncated TUI session', () => {
   it('keeps the frame that was painted before the cut', async () => {
     const session = manager.spawn({
@@ -39,16 +56,14 @@ describe('manager.screen with a truncated TUI session', () => {
       if (manager.getSession(session.id)?.status === 'exited') break
       await Bun.sleep(50)
     }
-    await Bun.sleep(400)
-
-    const snapshot = await manager.screen(session.id, { cols: 80, rows: 24, scrollback: 2000 })
+    const snapshot = await waitForScreen(session.id)
     expect(snapshot).not.toBeNull()
     if (snapshot === null) return
 
     expect(snapshot.lines.join('\n')).toContain('HEADER-ONCE')
     expect(snapshot.partial).toBe(false)
     expect(snapshot.rows).toBe(24)
-  })
+  }, 20_000)
 })
 
 describe('manager.screen with a burst-writing TUI', () => {
@@ -67,11 +82,9 @@ describe('manager.screen with a burst-writing TUI', () => {
       if (manager.getSession(session.id)?.status === 'exited') break
       await Bun.sleep(50)
     }
-    await Bun.sleep(400)
-
-    const snapshot = await manager.screen(session.id, { cols: 80, rows: 24, scrollback: 2000 })
+    const snapshot = await waitForScreen(session.id)
     expect(snapshot).not.toBeNull()
     if (snapshot === null) return
     expect(snapshot.lines.join('\n')).toContain('HEADER-BURST')
-  })
+  }, 20_000)
 })

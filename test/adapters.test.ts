@@ -155,11 +155,16 @@ describe('Adapter Layer', () => {
     it('dispatches exit notifications to custom SessionNotifier without OpencodeClient', async () => {
       let notifiedSession: string | undefined
       let notifiedExitCode: number | null = null
+      let resolveNotified: (() => void) | undefined
+      const notified = new Promise<void>((resolve) => {
+        resolveNotified = resolve
+      })
 
       const customNotifier: SessionNotifier = {
         sendExitNotice: (data) => {
           notifiedSession = data.id
           notifiedExitCode = data.exitCode
+          resolveNotified?.()
         },
       }
 
@@ -173,8 +178,13 @@ describe('Adapter Layer', () => {
         notifyOnExit: true,
       })
 
-      // Wait briefly for process to exit and notify
-      await new Promise((resolve) => setTimeout(resolve, 150))
+      // Wait for the notification itself; a fixed sleep loses the race under load.
+      await Promise.race([
+        notified,
+        Bun.sleep(5_000).then(() => {
+          throw new Error('the notifier did not receive the exit notice')
+        }),
+      ])
 
       expect(notifiedSession).toBe(info.id)
       expect(notifiedExitCode as number | null).toBe(0)

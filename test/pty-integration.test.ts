@@ -84,8 +84,8 @@ describe('PTY Manager Integration', () => {
       managedTestClient1.send({
         type: 'spawn',
         title: title1,
-        command: 'echo',
-        args: ['output from session 1'],
+        command: 'bash',
+        args: ['-lc', 'echo output from session 1; sleep 0.5'],
         description: 'Session 1',
         parentSessionId: managedTestServer.sessionId,
         subscribe: true,
@@ -95,8 +95,8 @@ describe('PTY Manager Integration', () => {
       managedTestClient2.send({
         type: 'spawn',
         title: title2,
-        command: 'echo',
-        args: ['output from session 2'],
+        command: 'bash',
+        args: ['-lc', 'echo output from session 2; sleep 0.5'],
         description: 'Session 2',
         parentSessionId: managedTestServer.sessionId,
         subscribe: true,
@@ -160,6 +160,12 @@ describe('PTY Manager Integration', () => {
       expect(testSession.status).toBeDefined()
       expect(typeof testSession.pid).toBe('number')
       expect(testSession.lineCount).toBeGreaterThan(0)
+      // The session update arrives before the PTY's output can: wait for the push
+      // instead of asserting on a race the machine's load decides.
+      const outputDeadline = Date.now() + 5_000
+      while (!outputTotal.includes('test') && Date.now() < outputDeadline) {
+        await Bun.sleep(25)
+      }
       expect(outputTotal).toContain('test')
     })
 
