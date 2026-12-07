@@ -22,6 +22,30 @@ describe('a genuine startup loss is still reported', () => {
     mkdirSync(stateDir, { recursive: true })
     // An archive written by an older daemon generation: its process is gone, so the
     // startup mark is correct here - unlike a merely reconnecting client.
+    mkdirSync(`${stateDir}/pty_old_generation`, { recursive: true })
+    writeFileSync(
+      `${stateDir}/pty_old_generation/meta.json`,
+      JSON.stringify({
+        id: 'pty_old_generation',
+        title: 'old console',
+        description: 'old console',
+        command: 'bash',
+        args: ['-lc', 'sleep 30'],
+        workdir: '/tmp',
+        status: 'running',
+        pid: 999999,
+        createdAt: new Date(Date.now() - 120_000).toISOString(),
+        notifyOnExit: false,
+        timedOut: false,
+        archived: true,
+        generation: 'a-previous-generation',
+        bytes: 12,
+        lineCount: 0,
+        charCount: 12,
+        cols: 80,
+        rows: 24,
+      })
+    )
     writeFileSync(
       `${stateDir}/index.json`,
       JSON.stringify([

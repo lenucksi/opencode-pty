@@ -12,10 +12,13 @@ import { dirname, join } from 'node:path'
 
 import type { SessionNotifier } from '../adapters/types.ts'
 import {
+  daemonLogPath,
+  daemonMissing,
   defaultSocketPath,
   isProcessAlive,
   readPid,
   socketAnswers,
+  socketIsYoung,
   startDaemon,
 } from './daemon-start.ts'
 import { type DaemonRequest, encodeMessage, isPush, parseMessage } from '../daemon/protocol.ts'
@@ -26,6 +29,7 @@ import {
   notifySessionUpdate,
 } from '../plugin/pty/manager-notifications.ts'
 import { exitNoticeFromWire } from '../plugin/pty/exit-notice.ts'
+import { logPtyEvent } from '../plugin/pty/plugin-log.ts'
 import { sessionsRoot } from '../plugin/pty/state-paths.ts'
 import type { PTYSessionInfo } from '../plugin/pty/types.ts'
 
@@ -41,6 +45,12 @@ export interface PtyClientOptions {
    * spend ten seconds proving that a daemon that cannot start says so.
    */
   startTimeoutMs?: number
+  /**
+   * Whether a missing daemon may be started. Default true for backwards
+   * compatibility; `daemonStart: "never"` sets it false so a tool call fails
+   * with an actionable message instead of inventing machine state.
+   */
+  allowStart?: boolean
 }
 
 /**
@@ -65,6 +75,7 @@ export class PtyClientTransport {
   private stateDir: string
   private daemonBin: string
   private startTimeoutMs: number
+  private allowStart: boolean
   private requestId = 0
   private pending = new Map<
     number,
@@ -88,6 +99,7 @@ export class PtyClientTransport {
     this.stateDir = options.stateDir ?? sessionsRoot()
     this.daemonBin = options.daemonBin ?? defaultDaemonEntry()
     this.startTimeoutMs = options.startTimeoutMs ?? 10_000
+    this.allowStart = options.allowStart ?? true
   }
 
   /** Connect to the daemon, auto-starting it if needed. */
@@ -116,9 +128,16 @@ export class PtyClientTransport {
     this.stopped = false
 
     // A socket that answers is a daemon's; a socket that does not is a leftover.
-    if (existsSync(this.socketPath)) {
+    if (existsSync(this.socketPath) && !(await socketAnswers(this.socketPath))) {
+      // A socket younger than the bind window may belong to a daemon that is
+      // still starting. Unlinking it is how a second daemon steals a live path.
+      if (socketIsYoung(this.socketPath)) {
+        await Bun.sleep(1000)
+      }
       if (!(await socketAnswers(this.socketPath))) {
-        // Stale socket, remove and start daemon
+        if (!this.allowStart) {
+          throw new Error(daemonMissing(this.socketPath, daemonLogPath()))
+        }
         try {
           unlinkSync(this.socketPath)
         } catch {
@@ -126,7 +145,8 @@ export class PtyClientTransport {
         }
         await this.startDaemon()
       }
-    } else {
+    } else if (!existsSync(this.socketPath)) {
+      if (!this.allowStart) throw new Error(daemonMissing(this.socketPath, daemonLogPath()))
       await this.startDaemon()
     }
 
@@ -150,7 +170,7 @@ export class PtyClientTransport {
               this.buffer = ''
               this.writer?.close()
               this.writer = null
-              console.warn('[PtyClient] daemon disconnected')
+              if (!this.stopped) console.warn('[PtyClient] daemon disconnected')
               // The requests that were in flight will never be answered: the
               // daemon is gone, and the socket they went out on is closed. Saying
               // so now beats leaving the caller waiting for a timeout that says
@@ -193,6 +213,7 @@ export class PtyClientTransport {
    */
   private async startDaemon(): Promise<void> {
     if (this.starting !== null) return this.starting
+    logPtyEvent('info', 'daemon start requested', { socketPath: this.socketPath })
     this.starting = startDaemon({
       daemonBin: this.daemonBin,
       socketPath: this.socketPath,
@@ -322,6 +343,7 @@ export class PtyClientTransport {
    */
   async restartDaemon(): Promise<{ oldPid: number | null; newPid: number | null }> {
     const oldPid = await this.daemonPid()
+    logPtyEvent('info', 'daemon restart requested', { oldPid, socketPath: this.socketPath })
     // Hold off the automatic reconnect: it would race the connect below.
     this.reconnecting = true
     if (oldPid !== null) {

@@ -116,8 +116,13 @@ on disk survives and the sessions in it stay restorable.
 
 ## Session Panel
 
-The sidebar lists every PTY session. This panel shows the ones belonging to **the
-conversation you are in** — the processes this chat started — with one of them on screen.
+The sidebar lists this harness's PTY sessions: by default only those started
+through OpenCode, so sessions a Claude/Codex MCP client opened stay in that
+client's view and in the web UI. `/pty-scope` (also in the command palette as
+_Toggle sessions from other surfaces_) shows all of them again; the choice is
+stored with the other sidebar preferences. This panel shows the ones belonging
+to **the conversation you are in** — the processes this chat started — with one
+of them on screen.
 It claims OpenCode's `session.panel` slot, the same place its own Review and Files views
 live.
 

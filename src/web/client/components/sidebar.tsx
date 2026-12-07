@@ -8,10 +8,12 @@ import {
   parentSessionGroupTitle,
   sessionCommandLine,
   sessionOrigin,
+  sessionSourceBucket,
   sessionSidebarMeta,
   sessionTooltip,
 } from '../../shared/session-meta.ts'
 import { countSessions, filterGroups, normalizeQuery } from '../../shared/session-search.ts'
+import type { SourceFilter } from '../lib/ui-prefs.ts'
 import type { ThemePreference } from '../lib/theme.ts'
 import { SessionSearch } from './session-search.tsx'
 import { BrandMark } from './brand-mark.tsx'
@@ -36,6 +38,8 @@ interface SidebarProps {
   onThemePreferenceChange: (preference: ThemePreference) => void
   onOpenSettings: () => void
   onOpenDocs: () => void
+  sourceFilter: SourceFilter
+  onSourceFilterChange: (filter: SourceFilter) => void
   docsButtonRef?: RefObject<HTMLButtonElement | null>
   settingsButtonRef: RefObject<HTMLButtonElement | null>
 }
@@ -120,14 +124,13 @@ function SessionItem({
             {sessionCommandLine(session)}
           </span>
           {origin ? (
-            <span
-              className="origin-badge"
-              role="img"
+            <img
+              className="origin-icon"
+              data-harness={origin.iconName}
+              src={`/assets/icons/${origin.iconName}.svg`}
+              alt={origin.label}
               title={origin.label}
-              aria-label={origin.label}
-            >
-              {origin.icon}
-            </span>
+            />
           ) : null}
           <span className={`status-badge status-${session.status}`}>{session.status}</span>
         </div>
@@ -347,14 +350,22 @@ export function Sidebar({
   onThemePreferenceChange,
   onOpenSettings,
   onOpenDocs,
+  sourceFilter,
+  onSourceFilterChange,
   docsButtonRef,
   settingsButtonRef,
 }: SidebarProps) {
   const [query, setQuery] = useState('')
   const [selectionMode, setSelectionMode] = useState(false)
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set<string>())
-  const liveSessions = sessions.filter(isLive)
-  const finishedSessions = sessions.filter((session) => !isLive(session))
+  // The source filter narrows the list before it is grouped, so section counts
+  // and group sizes describe exactly what is visible.
+  const scopedSessions =
+    sourceFilter === 'all'
+      ? sessions
+      : sessions.filter((session) => sessionSourceBucket(session) === sourceFilter)
+  const liveSessions = scopedSessions.filter(isLive)
+  const finishedSessions = scopedSessions.filter((session) => !isLive(session))
   const searching = normalizeQuery(query) !== null
   const applyFilter = (list: PTYSessionInfo[]) =>
     filterGroups(
@@ -464,6 +475,21 @@ export function Sidebar({
       <div className={`connection-status ${connected ? 'connected' : 'disconnected'}`}>
         {connected ? '● Connected' : '○ Disconnected'}
       </div>
+      <label className="source-filter">
+        <span>Source</span>
+        <select
+          value={sourceFilter}
+          onChange={(event) => onSourceFilterChange(event.target.value as SourceFilter)}
+          aria-label="Filter sessions by source"
+          data-testid="source-filter"
+        >
+          <option value="all">All</option>
+          <option value="opencode">OpenCode</option>
+          <option value="claude">Claude</option>
+          <option value="codex">Codex</option>
+          <option value="mcp">Other MCP</option>
+        </select>
+      </label>
       <SessionSearch
         value={query}
         onChange={setQuery}

@@ -24,10 +24,18 @@ export interface SidebarPrefs {
   collapsedGroups: string[]
   /** The active filter, empty when there is none. */
   filter: string
+  /** Hide sessions started by another surface (e.g. MCP) in this TUI. */
+  onlyThisHarness: boolean
 }
 
 export function initialSidebarPrefs(): SidebarPrefs {
-  return { collapsed: true, showFinished: false, collapsedGroups: [], filter: '' }
+  return {
+    collapsed: true,
+    showFinished: false,
+    collapsedGroups: [],
+    filter: '',
+    onlyThisHarness: true,
+  }
 }
 
 /**
@@ -49,6 +57,7 @@ export function fillMissingPrefs(prefs: Partial<SidebarPrefs>): void {
   if (typeof prefs.showFinished !== 'boolean') prefs.showFinished = defaults.showFinished
   if (!Array.isArray(prefs.collapsedGroups)) prefs.collapsedGroups = defaults.collapsedGroups
   if (typeof prefs.filter !== 'string') prefs.filter = defaults.filter
+  if (typeof prefs.onlyThisHarness !== 'boolean') prefs.onlyThisHarness = defaults.onlyThisHarness
 }
 
 /**
@@ -72,4 +81,9 @@ export function toggleGroup(prefs: SidebarPrefs, key: string): void {
  */
 export function setFilter(prefs: SidebarPrefs, query: string): void {
   prefs.filter = query
+}
+
+/** Show or hide sessions that another surface started. */
+export function toggleHarnessScope(prefs: SidebarPrefs): void {
+  prefs.onlyThisHarness = !prefs.onlyThisHarness
 }

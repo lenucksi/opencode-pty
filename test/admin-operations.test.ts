@@ -74,6 +74,28 @@ describe('admin operations against an isolated daemon', () => {
     expect(sessions.some((session) => session.command === 'echo')).toBe(true)
   })
 
+  it('filters and limits the session list', async () => {
+    for (let index = 0; index < 3; index += 1) {
+      await client.spawn({
+        command: 'echo',
+        args: [`filter-fixture-${index}`],
+        description: `filter fixture ${index}`,
+      })
+    }
+    const outcome = await runAdmin(client, {
+      command: 'list',
+      pattern: 'filter-fixture',
+      limit: 1,
+    })
+    expect(outcome.ok).toBe(true)
+    expect((outcome.data as unknown[]).length).toBe(1)
+    expect(outcome.message).toContain('omitted')
+
+    const none = await runAdmin(client, { command: 'list', pattern: 'no-such-session' })
+    expect(none.ok).toBe(true)
+    expect(none.message).toContain('no sessions match')
+  })
+
   it('inspects one session, and says when an id is unknown', async () => {
     const session = await client.spawn({
       command: 'echo',

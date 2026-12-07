@@ -9,7 +9,16 @@
  * spawn that waits for an answer instead of guessing.
  */
 
-import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, join } from 'node:path'
 
 /** Signal 0: permission check plus liveness, without disturbing the process. */
@@ -44,6 +53,21 @@ export function readPid(path: string): number | null {
  * stop the daemon, it makes it unreachable - it keeps running on an inode nobody
  * can reach, and the machine ends up with two daemons and one path.
  */
+/**
+ * A socket file younger than the start window cannot belong to a dead daemon.
+ *
+ * `Bun.listen` is atomic, but the probe-then-unlink in a client is not: a second
+ * starter that probed before the winner bound would unlink the winner's live
+ * socket. One second is several times the measured bind window.
+ */
+export function socketIsYoung(socketPath: string, windowMs = 1000): boolean {
+  try {
+    return Date.now() - statSync(socketPath).mtimeMs < windowMs
+  } catch {
+    return false
+  }
+}
+
 export async function socketAnswers(socketPath: string): Promise<boolean> {
   try {
     const probe = await Bun.connect({
@@ -110,11 +134,19 @@ export function acquireStartLock(lockPath: string): boolean {
   if (claim()) return true
   const owner = readPid(lockPath)
   if (owner !== null && isProcessAlive(owner)) return false
-  // The owner is gone: take the lock over.
+  // The owner is gone. Rename-aside makes the takeover atomic: exactly one of
+  // several concurrent reapers wins, and the others see ENOENT instead of
+  // unlinking the fresh lock the winner just wrote.
+  const reap = `${lockPath}.${process.pid}.reap`
   try {
-    unlinkSync(lockPath)
+    renameSync(lockPath, reap)
   } catch {
     return false
+  }
+  try {
+    unlinkSync(reap)
+  } catch {
+    // The reaper itself is only a name; a failure here does not affect the lock.
   }
   return claim()
 }
@@ -210,6 +242,9 @@ export async function startDaemon(options: {
     return
   }
   try {
+    // The lock serializes starters, but a daemon may have bound between our
+    // probe and this point. An answer now means there is nothing to start.
+    if (await socketAnswers(options.socketPath)) return
     await spawnDaemon(options)
   } finally {
     releaseStartLock(options.lockPath)
@@ -229,9 +264,12 @@ export function daemonArgv(options: {
   readonly socketPath: string
   readonly stateDir: string
 }): string[] {
+  // `setsid` is a Linux tool; macOS has no such binary. There the spawn's own
+  // `detached` flag is what puts the daemon in its own process group.
+  const detach = process.platform === 'linux' ? ['setsid'] : []
   if (process.env.PTY_DAEMON_SELF === '1') {
     return [
-      'setsid',
+      ...detach,
       process.execPath,
       '--daemon',
       '--socket',
@@ -241,7 +279,7 @@ export function daemonArgv(options: {
     ]
   }
   return [
-    'setsid',
+    ...detach,
     'bun',
     options.daemonBin,
     '--socket',
@@ -270,6 +308,7 @@ async function spawnDaemon(options: {
       stdin: 'ignore',
       stdout: logFd,
       stderr: logFd,
+      detached: process.platform !== 'linux',
       // The environment the client HAS, passed on: a child does not inherit a
       // runtime change to `process.env`, and the daemon logs where the client
       // says it logs - the two have to agree on that path.

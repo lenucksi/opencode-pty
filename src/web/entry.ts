@@ -17,8 +17,8 @@
  * the loopback address by default.
  */
 
-import { connectToDaemon } from '../plugin/pty/manager.ts'
-import { PTYServer } from './server/server.ts'
+import { PtyClient } from '../client/pty-client.ts'
+import { connectToDaemon, getPtyManager } from '../plugin/pty/manager.ts'
 
 /**
  * Serve the interface and print its address.
@@ -28,21 +28,26 @@ import { PTYServer } from './server/server.ts'
  */
 export async function main(): Promise<void> {
   await connectToDaemon()
-  const server = await PTYServer.createServer({
+  const manager = getPtyManager()
+  if (!(manager instanceof PtyClient)) {
+    throw new Error('the web interface needs a daemon client')
+  }
+  // The daemon owns the one web server. Asking it for the URL is what keeps a
+  // second `agentterm-web` from binding another port against the same sessions.
+  const url = await manager.webStart({
     port: 0,
     hostname: process.env.PTY_WEB_HOSTNAME,
     directory: process.cwd(),
   })
-  console.log(server.server.url.origin)
+  console.log(url)
 
-  // The origin record is removed when the server is disposed, so the TUI of a
-  // running OpenCode does not point at a server that is gone.
   const stop = (): void => {
-    server[Symbol.dispose]()
+    manager.disconnect()
     process.exit(0)
   }
   process.on('SIGTERM', stop)
   process.on('SIGINT', stop)
+  await new Promise(() => {})
 }
 
 if (import.meta.main) {

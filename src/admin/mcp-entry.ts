@@ -11,7 +11,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 
 import { createAdminMcpServer } from './mcp.ts'
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const server = createAdminMcpServer()
   await server.connect(new StdioServerTransport())
 }

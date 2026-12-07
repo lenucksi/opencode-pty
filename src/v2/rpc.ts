@@ -1,7 +1,6 @@
 import { Rpc } from '@opencode/plugin/rpc'
 
 import type { Notice, NoticeVariant } from '../shared/notice.ts'
-import type { PTYServer } from '../web/server/server.ts'
 
 export type { Notice, NoticeVariant } from '../shared/notice.ts'
 
@@ -214,6 +213,6 @@ export function daemonStatusFromData(data: unknown): number | null {
  * Pure and separate from the registration so it can be tested against a real server: the RPC
  * method itself is a closure over the plugin's module state.
  */
-export function serverOrigin(server: PTYServer | null): string | null {
-  return server === null ? null : server.server.url.origin
+export function serverOrigin(server: { readonly origin: string } | null): string | null {
+  return server === null ? null : server.origin
 }

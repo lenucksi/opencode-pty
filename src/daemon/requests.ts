@@ -41,6 +41,14 @@ type RequestHandler = (
   socket: Bun.Socket<undefined>
 ) => unknown | Promise<unknown>
 
+/** The daemon-owned web server, behind one small interface for the RPC table. */
+export interface WebControl {
+  start(options: { port?: number; hostname?: string; directory?: string }): Promise<string>
+  status(): string | null
+  publish(notice: unknown): void
+  stop(): void
+}
+
 /**
  * The dispatcher, with the table behind it.
  *
@@ -55,7 +63,11 @@ export function createRequestHandler(
    * setup to decide whether a restart notice is due; the answer must be a snapshot,
    * never a fresh call to the mutating `markStaleAsLost()`.
    */
-  startupLost: readonly PersistedSession[]
+  startupLost: readonly PersistedSession[],
+  /** Stop this daemon after the response has been written. */
+  shutdown?: () => void,
+  /** The one web server this daemon owns, when it has one. */
+  web?: WebControl
 ): (socket: Bun.Socket<undefined>, request: DaemonRequest) => void {
   const handlers: Record<string, RequestHandler> = {
     ping: () => ({
@@ -139,6 +151,27 @@ export function createRequestHandler(
     }),
     get_generation: () => ({ generation: store.getGeneration() }),
     get_state_dir: () => ({ stateDir: store.getRoot() }),
+    web_start: async (params) => {
+      if (web === undefined) throw new Error('this daemon has no web server')
+      return {
+        url: await web.start({
+          port: params.port as number | undefined,
+          hostname: params.hostname as string | undefined,
+          directory: params.directory as string | undefined,
+        }),
+      }
+    },
+    web_status: () => ({ url: web?.status() ?? null }),
+    web_publish_notice: (params) => {
+      web?.publish(params.notice)
+      return { ok: true }
+    },
+    shutdown: () => {
+      // Answer first: a client that asked for the stop needs its response before
+      // the socket goes away.
+      if (shutdown !== undefined) setTimeout(shutdown, 50)
+      return { ok: true }
+    },
     list_persisted: () => store.list(),
     read_persisted: (params) =>
       store.read(params.id as string, params.offset as number, params.limit as number),

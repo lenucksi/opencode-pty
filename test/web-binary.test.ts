@@ -7,7 +7,7 @@
  */
 
 import { afterAll, describe, expect, it } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -49,6 +49,19 @@ function env(m: ReturnType<typeof machine>): Record<string, string> {
     XDG_RUNTIME_DIR: m.runtimeDir,
     XDG_STATE_HOME: m.stateDir,
     OPENCODE_PTY_STATE_DIR: join(m.stateDir, 'sessions'),
+  }
+}
+
+/** The web binary is a client now; the daemon owns the server and the record. */
+function stopDaemon(m: ReturnType<typeof machine>): void {
+  try {
+    const pid = Number.parseInt(
+      readFileSync(join(m.runtimeDir, 'opencode-pty', 'ptyd.pid'), 'utf8').trim(),
+      10
+    )
+    if (Number.isSafeInteger(pid) && pid > 0) process.kill(pid, 'SIGTERM')
+  } catch {
+    // No daemon, or it is already gone.
   }
 }
 
@@ -131,6 +144,7 @@ describe('the standalone web interface', () => {
       client.disconnect()
     } finally {
       server.kill()
+      stopDaemon(m)
     }
   }, 30_000)
 
@@ -157,9 +171,12 @@ describe('the standalone web interface', () => {
       expect(files.length).toBeGreaterThan(0)
     } finally {
       server.kill('SIGTERM')
+      // The daemon owns the record under option A; stopping the view does not
+      // stop the daemon, so the test stops both.
+      stopDaemon(m)
     }
 
-    // And it is gone once the process is: a record that outlives its server points
+    // And it is gone once the daemon is: a record that outlives its server points
     // a TUI at an address nobody answers.
     for (let attempt = 0; attempt < 50; attempt++) {
       await Bun.sleep(100)

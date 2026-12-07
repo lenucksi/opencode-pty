@@ -48,17 +48,9 @@ function alive(pid: number): boolean {
   }
 }
 
-function startDaemon(dir: string): ReturnType<typeof Bun.spawn> {
+function startDaemon(dir: string, stateDir = `${dir}/sessions`): ReturnType<typeof Bun.spawn> {
   return Bun.spawn(
-    [
-      'bun',
-      'run',
-      'src/daemon/index.ts',
-      '--socket',
-      `${dir}/ptyd.sock`,
-      '--state-dir',
-      `${dir}/sessions`,
-    ],
+    ['bun', 'run', 'src/daemon/index.ts', '--socket', `${dir}/ptyd.sock`, '--state-dir', stateDir],
     { stdout: 'ignore', stderr: 'ignore' }
   )
 }
@@ -109,7 +101,9 @@ describe('One daemon per machine', () => {
 
       // The path is taken: a second daemon binds it and names itself in the pid file.
       unlinkSync(`${dir}/ptyd.sock`)
-      second = startDaemon(dir)
+      // A different archive root: two daemons on one archive are now refused, so
+      // this case is about the socket path alone.
+      second = startDaemon(dir, `${dir}/sessions-second`)
       expect(await waitFor(() => daemonPid(dir) !== null && daemonPid(dir) !== firstPid)).toBe(true)
 
       // The daemon that lost the path notices on its own and leaves. It is

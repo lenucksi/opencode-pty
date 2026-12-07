@@ -1,5 +1,7 @@
 import open from 'open'
-import { restartDaemon } from '../plugin/pty/manager.ts'
+import { PtyClient } from '../client/pty-client.ts'
+import { getPtyManager, restartDaemon } from '../plugin/pty/manager.ts'
+import type { Notice } from '../shared/notice.ts'
 import { PTYServer, type ServerOptions } from '../web/server/server.ts'
 import { notifyUser } from './rpc.ts'
 import type { CommandDraft, OpencodePtyOptions } from './types.ts'
@@ -8,29 +10,66 @@ export const PTY_OPEN_CLIENT_COMMAND = 'pty-open-background-spy'
 export const PTY_SHOW_SERVER_URL_COMMAND = 'pty-show-server-url'
 export const PTY_RESTART_DAEMON_COMMAND = 'pty-daemon-restart'
 
-let activeServer: PTYServer | null = null
+/** What the plugin needs from a web surface, local or daemon-owned. */
+export interface WebSurface {
+  readonly origin: string
+  readonly port?: number
+  readonly hostname?: string
+  getWsUrl(): string
+  publishNotice(notice: Notice): void
+  dispose(): void
+}
 
-export async function getOrCreateServer(options?: ServerOptions): Promise<PTYServer> {
-  if (!activeServer) {
-    activeServer = await PTYServer.createServer(options)
+let activeServer: WebSurface | null = null
+
+export async function getOrCreateServer(
+  options?: ServerOptions,
+  manager: ReturnType<typeof getPtyManager> = getPtyManager()
+): Promise<WebSurface> {
+  if (activeServer) return activeServer
+  if (manager instanceof PtyClient) {
+    // The daemon owns the single web server. The plugin only asks for its URL;
+    // starting a second one here is what produced four servers and four ports.
+    const origin = await manager.webStart(options)
+    const parsed = new URL(origin)
+    activeServer = {
+      origin,
+      port: Number.parseInt(parsed.port, 10) || undefined,
+      hostname: parsed.hostname,
+      getWsUrl: () => `${origin.replace(/^http/, 'ws')}/ws`,
+      publishNotice: (notice) => {
+        void manager.webPublishNotice(notice)
+      },
+      dispose: () => {},
+    }
+    return activeServer
+  }
+  const local = await PTYServer.createServer(options)
+  activeServer = {
+    origin: local.origin,
+    port: local.server.port,
+    hostname: local.server.hostname,
+    getWsUrl: () => local.getWsUrl(),
+    publishNotice: (notice) => local.publishNotice(notice),
+    dispose: () => local[Symbol.dispose](),
   }
   return activeServer
 }
 
-export function getActiveServer(): PTYServer | null {
+export function getActiveServer(): WebSurface | null {
   return activeServer
 }
 
 export function stopActiveServer(): void {
   if (activeServer) {
-    activeServer[Symbol.dispose]()
+    activeServer.dispose()
     activeServer = null
   }
 }
 
 export async function handleOpenClientCommand(options?: ServerOptions): Promise<string> {
   const server = await getOrCreateServer(options)
-  const url = server.server.url.origin
+  const url = server.origin
   open(url)
   const message = `PTY Sessions Web Interface opened at: ${url}`
   notifyUser(message, 'success')
@@ -39,7 +78,7 @@ export async function handleOpenClientCommand(options?: ServerOptions): Promise<
 
 export async function handleShowServerUrlCommand(options?: ServerOptions): Promise<string> {
   const server = await getOrCreateServer(options)
-  const message = `PTY Sessions Web Interface URL: ${server.server.url.origin}`
+  const message = `PTY Sessions Web Interface URL: ${server.origin}`
   notifyUser(message, 'info')
   return message
 }

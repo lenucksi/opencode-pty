@@ -2,14 +2,18 @@
 
 ## Web UI
 
-This plugin includes a modern React-based web interface for monitoring and interacting with PTY sessions.
+This plugin includes a modern React-based web interface for monitoring and interacting with PTY sessions. The daemon owns exactly one web server per user: the plugin, the MCP route and `agentterm web` ask it for the URL instead of starting their own, so there is one port and one origin record rather than one per OpenCode location.
 
 The session sidebar can be resized by dragging the separator beside it; the
-width is kept as a UI preference. Each row also carries a small origin badge:
-`OC` for sessions started by the OpenCode plugin (with the agent in the tooltip),
-or the harness letter for sessions started through MCP (`C` for Claude Code, `X`
-for Codex). Legacy rows without a recorded origin show no badge.
-The terminal pane follows automatically — its
+width is kept as a UI preference. A **Source** selector narrows the list to
+`All`, `OpenCode`, `Claude`, `Codex` or `Other MCP` — the choice survives a
+reload and combines with the text search. Each row carries the starting
+harness's own SVG (OpenCode's brand asset, Claude Code and Codex from
+[gilbarbara/logos](https://github.com/gilbarbara/logos)); the full sentence
+stays in the icon's tooltip. MCP sessions are grouped under the title their
+server supplied at `initialize`, e.g. `Claude Code · <project>`. Legacy rows
+without a recorded origin show no icon; see [credits](credits.md#harness-icons) for the
+licences. The terminal pane follows automatically — its
 ResizeObserver reports the new geometry to the PTY, so the process behind the
 screen runs at the size it is drawn at.
 

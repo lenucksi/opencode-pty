@@ -1,4 +1,5 @@
 import { WEB_API_PARENT_SESSION_ID } from '../../plugin/constants.ts'
+import { harnessIconName, harnessLabel } from '../../shared/harness.ts'
 import type { PTYSessionInfo } from './types.ts'
 
 export interface PTYSessionGroup<T = PTYSessionInfo> {
@@ -21,6 +22,8 @@ export interface ParentGrouped extends TimeOrdered {
   readonly parentAgent?: string
   /** Title of the parent conversation, captured at spawn when the host was there. */
   readonly parentSessionTitle?: string
+  readonly source?: string
+  readonly harness?: string
 }
 
 /** Local wall-clock time with seconds; empty for a missing or invalid value. */
@@ -267,16 +270,8 @@ export function groupSessionsByParent<T extends ParentGrouped>(
 
 /** A compact origin marker for a session row; null for legacy rows with no record. */
 export interface SessionOrigin {
-  readonly icon: string
+  readonly iconName: 'claude' | 'codex' | 'opencode' | 'mcp'
   readonly label: string
-}
-
-function harnessIcon(name: string): string {
-  if (/claude/i.test(name)) return 'C'
-  if (/codex/i.test(name)) return 'X'
-  if (/opencode/i.test(name)) return 'OC'
-  if (/mcp/i.test(name)) return 'M'
-  return name.slice(0, 1).toUpperCase() || 'M'
 }
 
 /** Who started this PTY, and through which surface. */
@@ -286,14 +281,27 @@ export function sessionOrigin(session: {
   readonly parentAgent?: string
 }): SessionOrigin | null {
   if (session.source === 'mcp') {
-    const name = session.harness ?? 'an MCP client'
-    return { icon: harnessIcon(name), label: `Started through MCP by ${name}` }
+    const name = harnessLabel(session.harness)
+    return {
+      iconName: harnessIconName(session.harness),
+      label: `Started through MCP by ${name}`,
+    }
   }
   if (session.source === 'opencode') {
     const agent = session.parentAgent ? ` (${session.parentAgent} agent)` : ''
-    return { icon: 'OC', label: `Started by the OpenCode plugin${agent}` }
+    return { iconName: 'opencode', label: `Started by the OpenCode plugin${agent}` }
   }
   return null
+}
+
+/** Which bundled icon belongs to a session, for the harness filter. */
+export function sessionSourceBucket(session: {
+  readonly source?: string
+  readonly harness?: string
+}): 'all' | 'opencode' | 'claude' | 'codex' | 'mcp' {
+  if (session.source === 'opencode') return 'opencode'
+  if (session.source === 'mcp') return harnessIconName(session.harness)
+  return 'all'
 }
 
 /** Human-readable group heading, falling back when the parent no longer exists. */
@@ -313,5 +321,12 @@ export function parentSessionGroupTitle<T extends ParentGrouped>(
   const stored = group.sessions.find((session) =>
     session.parentSessionTitle?.trim()
   )?.parentSessionTitle
-  return title || stored?.trim() || `Session ${group.parentSessionId}`
+  const mcp = group.sessions.find((session) => session.source === 'mcp')
+  const named = mcp === undefined ? undefined : harnessLabel(mcp.harness)
+  return (
+    title ||
+    stored?.trim() ||
+    (named !== undefined && named !== 'MCP client' ? named : undefined) ||
+    `Session ${group.parentSessionId}`
+  )
 }

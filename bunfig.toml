@@ -30,6 +30,9 @@ coveragePathIgnorePatterns = [
   "src/web/client/vite-env.d.ts",
   "src/plugin/pty/state-paths.ts",
   "src/web/server/handlers/server-info.ts",
+  # Thin argv/stdin entrypoints: every route they name is tested at its own entry.
+  "src/cli/entry.ts",
+  "src/mcp/entry.ts",
 ]
 
 [fmt]

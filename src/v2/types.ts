@@ -41,6 +41,19 @@ export interface OpencodePtyOptions {
   stateDir?: string
 
   /**
+   * Whether a missing daemon may be started implicitly. `auto` keeps today's
+   * behaviour; `never` makes a tool call fail with the socket path and the
+   * `agentterm daemon start` command instead of creating machine state.
+   */
+  daemonStart?: 'auto' | 'never'
+
+  /**
+   * How long the daemon may stay with no clients and no running sessions before
+   * it exits. Default 2 hours. A daemon with live sessions never exits on idle.
+   */
+  idleTimeoutMs?: number
+
+  /**
    * How long archived sessions are kept, and how many.
    *
    * `maxSessions` is a count cap, `maxAgeDays` an age cap, and `maxBytesPerSession` a

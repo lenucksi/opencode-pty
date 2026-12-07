@@ -37,12 +37,33 @@ const DIRECTORY = {
   description: 'Project directory to count as "own" in the doctor report; defaults to cwd.',
 }
 
+const PATTERN = {
+  type: 'string',
+  description: 'Case-insensitive substring across title, description, command, agent and id.',
+}
+
+const STATUS = {
+  type: 'string',
+  enum: ['running', 'exited', 'killed'],
+  description: 'Only sessions in this state.',
+}
+
+const LIMIT = {
+  type: 'integer',
+  minimum: 1,
+  maximum: 200,
+  description: 'Rows to return (default 50, max 200).',
+}
+
 export const ADMIN_TOOLS: AdminToolDescription[] = [
   {
     name: 'admin_list',
     description:
-      'List every session the shared daemon owns, with status, command and title. Read-only.',
-    inputSchema: { type: 'object', properties: {} },
+      'List sessions the shared daemon owns, with status, title and command. Defaults to 50 rows; narrow with pattern/status. Read-only.',
+    inputSchema: {
+      type: 'object',
+      properties: { pattern: PATTERN, status: STATUS, limit: LIMIT },
+    },
     command: 'list',
   },
   {
@@ -120,6 +141,13 @@ export function adminRequestFrom(
     cleanup: args.cleanup === true,
     ...(typeof args.directory === 'string' ? { directory: args.directory } : {}),
     ...(typeof args.socketPath === 'string' ? { socketPath: args.socketPath } : {}),
+    ...(typeof args.pattern === 'string' ? { pattern: args.pattern } : {}),
+    ...(args.status === 'running' || args.status === 'exited' || args.status === 'killed'
+      ? { status: args.status }
+      : {}),
+    ...(typeof args.limit === 'number' && Number.isSafeInteger(args.limit)
+      ? { limit: args.limit }
+      : {}),
   }
 }
 

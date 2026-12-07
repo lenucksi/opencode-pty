@@ -14,6 +14,8 @@
 import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+
+import { isProcessAlive, socketAnswers, socketIsYoung } from '../client/daemon-start.ts'
 import { manager } from '../plugin/pty/manager.ts'
 import {
   rawOutputCallbacks,
@@ -24,12 +26,15 @@ import { encodeExitNotice } from '../plugin/pty/exit-notice.ts'
 import { logPtyEvent } from '../plugin/pty/plugin-log.ts'
 import { SessionStore } from '../plugin/pty/session-store.ts'
 import { sessionsRoot } from '../plugin/pty/state-paths.ts'
+import type { Notice } from '../shared/notice.ts'
+import { PTYServer } from '../web/server/server.ts'
 import type { PTYSessionInfo } from '../plugin/pty/types.ts'
 import { type DaemonRequest, isRequest, parseMessage } from './protocol.ts'
-import { createRequestHandler } from './requests.ts'
+import { createRequestHandler, type WebControl } from './requests.ts'
 import { SocketWriter } from './socket-writer.ts'
 
-const IDLE_TIMEOUT_MS = 60 * 60 * 1000 // 1 hour
+const IDLE_TIMEOUT_MS =
+  Number.parseInt(process.env.PTY_IDLE_TIMEOUT_MS ?? '', 10) || 2 * 60 * 60 * 1000 // 2 hours
 const HEARTBEAT_INTERVAL_MS = 30 * 1000 // 30 seconds
 
 interface Client {
@@ -49,10 +54,15 @@ function resetIdleTimer() {
   if (idleTimer) clearTimeout(idleTimer)
   idleTimer = setTimeout(() => {
     const elapsed = Date.now() - lastActivity
-    if (elapsed >= IDLE_TIMEOUT_MS) {
-      logPtyEvent('info', 'idle timeout reached, shutting down')
-      shutdown()
+    if (elapsed < IDLE_TIMEOUT_MS) return
+    // A daemon with live sessions is not idle, even when no client is attached:
+    // those PTY masters have no other owner.
+    if (manager.list().some((session) => session.status === 'running')) {
+      resetIdleTimer()
+      return
     }
+    logPtyEvent('info', 'idle timeout reached with no sessions, shutting down')
+    shutdown()
   }, IDLE_TIMEOUT_MS)
 }
 
@@ -75,6 +85,11 @@ function ownerPid(): number | null {
 
 function shutdown() {
   logPtyEvent('info', 'daemon shutting down')
+  try {
+    web.stop()
+  } catch {
+    // The server is already gone; the archive below is what must survive.
+  }
   // Flush buffers to disk
   try {
     manager.getSessionStore().close()
@@ -96,6 +111,12 @@ function shutdown() {
   } catch {
     // Same as the socket above.
   }
+  try {
+    const owner = readArchiveOwner()
+    if (owner?.pid === process.pid && owner.socket === socketPath) unlinkSync(ownerFile)
+  } catch {
+    // A successor may own it; never remove somebody else's note.
+  }
   process.exit(0)
 }
 
@@ -116,6 +137,78 @@ const stateDir = values['state-dir'] as string
 // Ensure socket directory exists
 const socketDir = socketPath.substring(0, socketPath.lastIndexOf('/'))
 mkdirSync(socketDir, { recursive: true, mode: 0o700 })
+mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+
+interface ArchiveOwner {
+  pid: number
+  socket: string
+  startedAt: number
+}
+
+/**
+ * The daemon that owns this archive.
+ *
+ * The socket says who serves a path; this file says who owns the archive root.
+ * They are different keys: a second `XDG_RUNTIME_DIR` (ssh without
+ * pam_systemd, a container, a login shell) can produce a second socket while
+ * both daemons write the same `index.json`. The owner file is what makes that
+ * impossible rather than merely unlikely.
+ */
+const ownerFile = join(stateDir, 'ptyd.owner.json')
+
+function readArchiveOwner(): ArchiveOwner | null {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(ownerFile, 'utf8'))
+    if (
+      parsed !== null &&
+      typeof parsed === 'object' &&
+      typeof (parsed as ArchiveOwner).pid === 'number' &&
+      typeof (parsed as ArchiveOwner).socket === 'string'
+    ) {
+      return parsed as ArchiveOwner
+    }
+  } catch {
+    // Missing or unreadable: no owner is a claimable archive.
+  }
+  return null
+}
+
+function claimArchiveOwner(): boolean {
+  const payload = JSON.stringify({
+    pid: process.pid,
+    socket: socketPath,
+    startedAt: Date.now(),
+  } satisfies ArchiveOwner)
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      // `wx` is the atomic part: exactly one daemon creates the file.
+      writeFileSync(ownerFile, payload, { flag: 'wx', mode: 0o600 })
+      return true
+    } catch {
+      const owner = readArchiveOwner()
+      if (owner !== null && owner.pid !== process.pid && isProcessAlive(owner.pid)) {
+        return false
+      }
+      try {
+        unlinkSync(ownerFile)
+      } catch {
+        return false
+      }
+    }
+  }
+  return false
+}
+
+if (!claimArchiveOwner()) {
+  const owner = readArchiveOwner()
+  logPtyEvent(
+    'info',
+    `another daemon owns archive ${stateDir} (pid ${owner?.pid ?? 'unknown'}, socket ${
+      owner?.socket ?? 'unknown'
+    }); exiting`
+  )
+  process.exit(0)
+}
 
 /**
  * Who owns the socket path, in a file.
@@ -146,6 +239,16 @@ if (existsSync(socketPath)) {
     logPtyEvent('info', `another daemon is already listening on ${socketPath}; exiting`)
     process.exit(0)
   }
+  // A young socket may belong to a daemon that is still binding. Give it the
+  // bind window before treating the file as stale; unlinking it here is the
+  // only way a second daemon can end up serving an unreachable inode.
+  if (socketIsYoung(socketPath)) {
+    await Bun.sleep(1000)
+    if (await socketAnswers(socketPath)) {
+      logPtyEvent('info', `another daemon started on ${socketPath}; exiting`)
+      process.exit(0)
+    }
+  }
   try {
     unlinkSync(socketPath)
   } catch {
@@ -171,7 +274,45 @@ if (restored.length > 0) {
   })
 }
 
-const handleRequest = createRequestHandler(store, clients, restored)
+/**
+ * The one web server this daemon owns.
+ *
+ * Every plugin Location used to start its own because `activeServer` is a
+ * module-global and a Location is a separate module instance. Here there is one
+ * process and one variable, which is what makes "one URL" true.
+ */
+let webServer: PTYServer | null = null
+const web: WebControl = {
+  async start(options) {
+    if (webServer !== null) return webServer.origin
+    webServer = await PTYServer.createServer(options)
+    logPtyEvent('info', 'web server started', { url: webServer.origin })
+    return webServer.origin
+  },
+  status: () => webServer?.origin ?? null,
+  publish: (notice) => webServer?.publishNotice(notice as Notice),
+  stop: () => {
+    webServer?.[Symbol.dispose]()
+    webServer = null
+  },
+}
+
+if (process.env.PTY_WEB_AUTOSTART === '1') {
+  try {
+    await web.start({
+      port:
+        process.env.PTY_WEB_PORT === undefined
+          ? undefined
+          : Number.parseInt(process.env.PTY_WEB_PORT, 10),
+      hostname: process.env.PTY_WEB_HOSTNAME,
+      directory: process.cwd(),
+    })
+  } catch (error) {
+    logPtyEvent('warn', 'the web server could not be started', error)
+  }
+}
+
+const handleRequest = createRequestHandler(store, clients, restored, shutdown, web)
 
 // Daemon notifier: pushes exit notifications to connected clients
 manager.setNotifier({
@@ -340,8 +481,12 @@ setInterval(() => {
   // A daemon that was superseded retires. The path is taken, this daemon is
   // listening on an inode nobody can reach, and the machine would otherwise keep
   // both: the pid file names the daemon that owns the path now.
-  if (clients.size === 0 && now - lastActivity > IDLE_TIMEOUT_MS) {
-    logPtyEvent('info', 'no clients for 1h, shutting down')
+  if (
+    clients.size === 0 &&
+    now - lastActivity > IDLE_TIMEOUT_MS &&
+    !manager.list().some((session) => session.status === 'running')
+  ) {
+    logPtyEvent('info', 'no clients and no sessions, shutting down')
     shutdown()
   }
 }, HEARTBEAT_INTERVAL_MS)

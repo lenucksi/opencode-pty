@@ -10,6 +10,14 @@
  */
 
 import { PtyClient, type PtyClientOptions } from '../client/pty-client.ts'
+import {
+  type DaemonAction,
+  daemonRestart,
+  daemonRestartAll,
+  daemonStart,
+  daemonStatus,
+  daemonStop,
+} from './daemon.ts'
 import { ADMIN_COMMANDS, type AdminCommand, runAdmin } from './operations.ts'
 
 const USAGE = `agentterm-admin - inspect and manage the agentterm daemon
@@ -24,10 +32,18 @@ Commands:
   remove <id> ...     remove sessions from the list (running ones are stopped)
   restart             restart the daemon; this ends ALL of its sessions
   doctor              report the daemon, origin records and duplicates
+  daemon status       report answering daemons (read-only)
+  daemon start        start the daemon if none answers
+  daemon stop         stop the answering daemon
+  daemon restart      restart the answering daemon; no daemon -> no start
+  daemon restart-all  restart every answering daemon
 
 Options:
   --json              print the whole outcome as JSON
   --cleanup           let "stop" clean up the session archive
+  --pattern TEXT      list: case-insensitive substring filter
+  --status STATE      list: running, exited or killed
+  --limit N           list: rows to print (default 50, max 200)
   --socket PATH       daemon socket to talk to
   --state-dir PATH    session archive of that daemon
   --directory PATH    project directory doctor counts as its own
@@ -35,17 +51,23 @@ Options:
   --help, -h          this text
 `
 
+type CliCommand = AdminCommand | 'daemon'
+
 interface ParsedArgs {
-  command: AdminCommand | null
+  command: CliCommand | null
+  daemonAction?: DaemonAction
   ids: string[]
   json: boolean
   cleanup: boolean
   options: PtyClientOptions
   directory?: string
   runtimeDir?: string
+  pattern?: string
+  status?: 'running' | 'exited' | 'killed'
+  limit?: number
 }
 
-type CliArgs = ParsedArgs & { command: AdminCommand }
+type CliArgs = ParsedArgs & { command: CliCommand }
 
 interface HelpArgs {
   help: true
@@ -79,21 +101,55 @@ export function parseArgs(argv: readonly string[]): CliArgs | HelpArgs {
       case '--socket':
       case '--state-dir':
       case '--directory':
-      case '--runtime-dir': {
+      case '--runtime-dir':
+      case '--pattern':
+      case '--status':
+      case '--limit': {
         const value = argv[i + 1]
         if (value === undefined) throw new Error(`${arg} needs a value`)
         i += 1
         if (arg === '--socket') result.options.socketPath = value
         else if (arg === '--state-dir') result.options.stateDir = value
         else if (arg === '--directory') result.directory = value
-        else result.runtimeDir = value
+        else if (arg === '--runtime-dir') result.runtimeDir = value
+        else if (arg === '--pattern') result.pattern = value
+        else if (arg === '--status') {
+          if (value !== 'running' && value !== 'exited' && value !== 'killed') {
+            throw new Error('--status must be running, exited or killed')
+          }
+          result.status = value
+        } else {
+          const limit = Number.parseInt(value, 10)
+          if (!Number.isSafeInteger(limit) || limit < 1) {
+            throw new Error('--limit must be a positive integer')
+          }
+          result.limit = limit
+        }
         break
       }
       default:
         if (arg.startsWith('-')) throw new Error(`unknown option: ${arg}`)
         if (result.command === null) {
+          if (arg === 'daemon') {
+            const action = argv[i + 1]
+            if (
+              action !== 'status' &&
+              action !== 'start' &&
+              action !== 'stop' &&
+              action !== 'restart' &&
+              action !== 'restart-all'
+            ) {
+              throw new Error('daemon needs one of: status, start, stop, restart, restart-all')
+            }
+            result.command = 'daemon'
+            result.daemonAction = action
+            i += 1
+            break
+          }
           if (!ADMIN_COMMANDS.includes(arg as AdminCommand)) {
-            throw new Error(`unknown command: ${arg} (expected ${ADMIN_COMMANDS.join(', ')})`)
+            throw new Error(
+              `unknown command: ${arg} (expected ${ADMIN_COMMANDS.join(', ')}, daemon)`
+            )
           }
           result.command = arg as AdminCommand
         } else {
@@ -113,13 +169,16 @@ export function printHuman(command: AdminCommand, message: string, data: unknown
       id?: string
       status?: string
       title?: string
+      description?: string
       command?: string
       args?: string[]
     }[]) {
-      const args = (session.args ?? []).join(' ')
-      console.log(
-        `${session.id ?? '?'}  ${session.status ?? '?'}  ${session.command ?? '?'} ${args}  ${session.title ?? ''}`.trimEnd()
-      )
+      // One row is one line: a heredoc in args used to turn one session into
+      // dozens of physical lines and broke every line-oriented consumer.
+      const args = (session.args ?? []).join(' ').replace(/\s+/g, ' ').trim()
+      const command = `${session.command ?? ''} ${args}`.trim().slice(0, 120)
+      const label = session.title ?? session.description ?? ''
+      console.log(`${session.id ?? '?'}  ${session.status ?? '?'}  ${label}  ${command}`.trimEnd())
     }
     return
   }
@@ -151,6 +210,31 @@ export async function run(argv: readonly string[]): Promise<number> {
   // here keeps the CLI flag and the shared diagnosis in agreement.
   if (parsed.runtimeDir !== undefined) process.env.PTY_RUNTIME_DIR = parsed.runtimeDir
 
+  if (parsed.command === 'daemon') {
+    const action = parsed.daemonAction
+    if (action === undefined) {
+      console.error('[agentterm-admin] daemon needs an action')
+      return 2
+    }
+    const options = {
+      ...(parsed.options.socketPath === undefined ? {} : { socketPath: parsed.options.socketPath }),
+      ...(parsed.options.stateDir === undefined ? {} : { stateDir: parsed.options.stateDir }),
+    }
+    const outcome =
+      action === 'status'
+        ? await daemonStatus(options)
+        : action === 'start'
+          ? await daemonStart(options)
+          : action === 'stop'
+            ? await daemonStop(options)
+            : action === 'restart'
+              ? await daemonRestart(options)
+              : await daemonRestartAll(options)
+    if (parsed.json) console.log(JSON.stringify(outcome, null, 2))
+    else console.log(outcome.message)
+    return outcome.ok ? 0 : 1
+  }
+
   const client = new PtyClient(parsed.options)
   // `doctor` is a report about the CURRENT state. Connecting would start a daemon
   // and turn "there is none" into a lie; its own socket probe is enough.
@@ -169,6 +253,9 @@ export async function run(argv: readonly string[]): Promise<number> {
       cleanup: parsed.cleanup,
       directory: parsed.directory,
       socketPath: parsed.options.socketPath,
+      ...(parsed.pattern === undefined ? {} : { pattern: parsed.pattern }),
+      ...(parsed.status === undefined ? {} : { status: parsed.status }),
+      ...(parsed.limit === undefined ? {} : { limit: parsed.limit }),
     })
     if (parsed.json) console.log(JSON.stringify(outcome, null, 2))
     else printHuman(outcome.command, outcome.message, outcome.data)

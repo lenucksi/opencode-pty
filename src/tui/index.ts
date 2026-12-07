@@ -35,6 +35,7 @@ import {
   SIDEBAR_PREFS_KEY,
   setFilter,
   toggleGroup,
+  toggleHarnessScope,
 } from './sidebar-prefs.ts'
 import { PtyServerRpc } from '../v2/rpc.ts'
 
@@ -365,6 +366,26 @@ export default Plugin.define({
       debug,
     })
 
+    // A palette command, not a keybind: the host owns the short keys, and a
+    // collision here would be discovered only when somebody pressed it.
+    context.keymap.layer(() => ({
+      mode: 'global',
+      commands: [
+        {
+          id: 'opencode-pty.sidebar.scope',
+          title: 'Toggle sessions from other surfaces',
+          description:
+            'Show or hide PTY sessions started by another harness (for example MCP) in this TUI.',
+          group: 'opencode-pty',
+          palette: true,
+          slash: { name: 'pty-scope' },
+          run: () => {
+            setPrefs((draft) => toggleHarnessScope(draft))
+          },
+        },
+      ],
+    }))
+
     /**
      * The settings and help page.
      *
@@ -381,7 +402,12 @@ export default Plugin.define({
 
     const view = (): PanelView => {
       const titles = parentTitles(panel.sessions)
-      const visible = visibleSessions(panel.sessions, prefs.showFinished)
+      const scoped = prefs.onlyThisHarness
+        ? panel.sessions.filter(
+            (session) => session.source === undefined || session.source === 'opencode'
+          )
+        : panel.sessions
+      const visible = visibleSessions(scoped, prefs.showFinished)
       const groups = groupsForDisplay(visible, titles, prefs.filter)
       return {
         tones: tones(),
@@ -393,13 +419,13 @@ export default Plugin.define({
           panel.origin === null
             ? panel.status
             : sessionCountForHeader(
-                panel.sessions.length,
+                scoped.length,
                 // Counted over the groups the body draws, so the numerator and "nothing
                 // matches" agree instead of contradicting each other.
                 countSessions(groups),
                 prefs.filter
               ),
-        sessions: panel.sessions,
+        sessions: scoped,
         groups,
         titles,
         filter: prefs.filter,

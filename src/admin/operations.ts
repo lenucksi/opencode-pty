@@ -12,6 +12,8 @@
 
 import { defaultSocketPath, socketAnswers } from '../client/daemon-start.ts'
 import { PtyClient } from '../client/pty-client.ts'
+import { sessionMatches } from '../web/shared/session-search.ts'
+import { sortSessionsByTime } from '../web/shared/session-meta.ts'
 import { diagnose, type DoctorReport } from './doctor.ts'
 
 export const ADMIN_COMMANDS = ['list', 'inspect', 'stop', 'restart', 'remove', 'doctor'] as const
@@ -28,6 +30,12 @@ export interface AdminRequest {
   directory?: string
   /** Override the daemon socket, e.g. for an isolated test daemon. */
   socketPath?: string
+  /** Case-insensitive substring over title, description, command, agent and id. */
+  pattern?: string
+  /** Only list sessions in this state. */
+  status?: 'running' | 'exited' | 'killed'
+  /** Maximum rows to print (default 50, max 200). */
+  limit?: number
 }
 
 export interface AdminOutcome {
@@ -64,16 +72,41 @@ export async function runAdmin(client: PtyClient, request: AdminRequest): Promis
   try {
     switch (command) {
       case 'list': {
-        const sessions = await client.list()
-        const running = sessions.filter((session) => session.status === 'running').length
+        const sessions = sortSessionsByTime(await client.list())
+        const pattern = request.pattern?.trim() ?? ''
+        const matching = sessions.filter(
+          (session) =>
+            (pattern === '' || sessionMatches(session, pattern)) &&
+            (request.status === undefined || session.status === request.status)
+        )
+        const running = matching.filter((session) => session.status === 'running').length
+        const limit = Math.min(200, Math.max(1, Math.floor(request.limit ?? 50)))
+        const ordered = [
+          ...matching.filter((session) => session.status === 'running'),
+          ...matching.filter((session) => session.status !== 'running'),
+        ]
+        const shown = ordered.slice(0, limit)
+        const omitted = ordered.length - shown.length
+        const filterNote =
+          pattern === '' && request.status === undefined
+            ? ''
+            : ` (${[
+                pattern === '' ? '' : `pattern "${pattern}"`,
+                request.status === undefined ? '' : `status ${request.status}`,
+              ]
+                .filter((part) => part !== '')
+                .join(', ')})`
         return {
           command,
           ok: true,
           message:
             sessions.length === 0
               ? 'no sessions'
-              : `${sessions.length} session(s), ${running} running`,
-          data: sessions,
+              : shown.length === 0
+                ? `no sessions match${filterNote}`
+                : `${shown.length} of ${matching.length} matching session(s), ${running} running${filterNote}` +
+                  (omitted > 0 ? `; ${omitted} omitted (raise --limit, max 200)` : ''),
+          data: shown,
         }
       }
       case 'inspect': {

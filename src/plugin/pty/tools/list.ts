@@ -24,6 +24,12 @@ export const ptyList = tool({
       .max(MAX_LIMIT)
       .optional()
       .describe(`Maximum sessions to show (default ${DEFAULT_LIMIT}, max ${MAX_LIMIT})`),
+    offset: tool.schema
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe('Sessions to skip before the first shown row; use it to page a long archive'),
     status: tool.schema
       .enum(['running', 'exited', 'killed'])
       .optional()
@@ -37,6 +43,7 @@ export const ptyList = tool({
       args.limit === undefined
         ? DEFAULT_LIMIT
         : Math.min(MAX_LIMIT, Math.max(1, Math.floor(args.limit)))
+    const offset = Math.max(0, Math.floor(args.offset ?? 0))
 
     const matching = sessions.filter(
       (session) =>
@@ -49,8 +56,8 @@ export const ptyList = tool({
       ...matching.filter((session) => session.status === 'running'),
       ...matching.filter((session) => session.status !== 'running'),
     ]
-    const shown = ordered.slice(0, limit)
-    const omitted = ordered.length - shown.length
+    const shown = ordered.slice(offset, offset + limit)
+    const omitted = Math.max(0, ordered.length - offset - shown.length)
     const filterNote = [
       pattern === '' ? '' : `filter: "${pattern}"`,
       args.status === undefined ? '' : `status: ${args.status}`,
@@ -72,17 +79,25 @@ export const ptyList = tool({
       return lines.join('\n')
     }
     if (shown.length === 0) {
-      lines.push('No sessions match.', '</pty_list>')
+      lines.push(
+        offset === 0
+          ? 'No sessions match.'
+          : `No sessions at offset ${offset}; ${ordered.length} matching session(s) exist.`,
+        '</pty_list>'
+      )
       return lines.join('\n')
     }
 
     for (const session of shown) {
       lines.push(...formatSessionInfo(session))
     }
-    lines.push(`Showing: ${shown.length} of ${ordered.length} matching session(s)`)
+    lines.push(
+      `Showing: ${shown.length} of ${ordered.length} matching session(s)` +
+        (offset === 0 ? '' : ` from offset ${offset}`)
+    )
     if (omitted > 0) {
       lines.push(
-        `… [truncated: ${omitted} more; narrow with pattern/status or raise limit up to ${MAX_LIMIT}]`
+        `… [truncated: ${omitted} more after this page; use offset=${offset + shown.length} or narrow with pattern/status]`
       )
     }
     lines.push('</pty_list>')

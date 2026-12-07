@@ -6,6 +6,7 @@ import {
   type SidebarPrefs,
   setFilter,
   toggleGroup,
+  toggleHarnessScope,
 } from '../src/tui/sidebar-prefs.ts'
 
 /**
@@ -25,6 +26,7 @@ describe('fillMissingPrefs', () => {
       showFinished: true,
       collapsedGroups: [],
       filter: '',
+      onlyThisHarness: true,
     })
   })
 
@@ -37,6 +39,7 @@ describe('fillMissingPrefs', () => {
       showFinished: 1,
       collapsedGroups: 'ses_a',
       filter: 42,
+      onlyThisHarness: 'yes',
     } as unknown as Partial<SidebarPrefs>
     fillMissingPrefs(junk)
     expect(junk).toEqual(initialSidebarPrefs())
@@ -89,5 +92,16 @@ describe('setFilter', () => {
     expect(prefs.filter).toBe('build')
     setFilter(prefs, '')
     expect(prefs.filter).toBe('')
+  })
+})
+
+describe('toggleHarnessScope', () => {
+  it('starts scoped to this harness and toggles both ways', () => {
+    const prefs = initialSidebarPrefs()
+    expect(prefs.onlyThisHarness).toBe(true)
+    toggleHarnessScope(prefs)
+    expect(prefs.onlyThisHarness).toBe(false)
+    toggleHarnessScope(prefs)
+    expect(prefs.onlyThisHarness).toBe(true)
   })
 })

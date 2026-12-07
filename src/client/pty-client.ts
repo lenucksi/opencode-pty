@@ -10,6 +10,7 @@
  * transport, not a different API.
  */
 
+import type { Notice } from '../shared/notice.ts'
 import type { MissingSessionInfo, ServerDescription } from '../plugin/pty/manager.ts'
 import type { BoundedReadResult, BoundedSearchResult } from '../plugin/pty/output-manager.ts'
 import type { BoundedRawResult } from '../plugin/pty/read-budget.ts'
@@ -154,6 +155,38 @@ export class PtyClient extends PtyClientTransport {
 
   async describeServer(): Promise<ServerDescription> {
     return this.request<ServerDescription>('describe_server')
+  }
+
+  /** Ask the daemon to stop after it has answered. */
+  async shutdown(): Promise<void> {
+    await this.request('shutdown')
+  }
+
+  /** The archive root the daemon owns. */
+  async getStateDir(): Promise<string> {
+    const r = await this.request<{ stateDir: string }>('get_state_dir')
+    return r.stateDir
+  }
+
+  /** Ask the daemon for its one web server, starting it if needed. */
+  async webStart(options?: {
+    port?: number
+    hostname?: string
+    directory?: string
+  }): Promise<string> {
+    const r = await this.request<{ url: string }>('web_start', options ?? {})
+    return r.url
+  }
+
+  /** The daemon's web URL, or null when it is not serving one. */
+  async webStatus(): Promise<string | null> {
+    const r = await this.request<{ url: string | null }>('web_status')
+    return r.url
+  }
+
+  /** Publish a notice through the daemon's web server. */
+  async webPublishNotice(notice: Notice): Promise<void> {
+    await this.request('web_publish_notice', { notice })
   }
 
   async getRawBuffer(

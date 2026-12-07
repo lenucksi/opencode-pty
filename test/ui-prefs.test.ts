@@ -95,7 +95,11 @@ describe('parseUiPrefs', () => {
   })
 
   it('reads a complete stored object', () => {
-    const stored: UiPrefs = { terminalFontSize: 20, sidebarWidth: 380 }
+    const stored: UiPrefs = {
+      terminalFontSize: 20,
+      sidebarWidth: 380,
+      sourceFilter: 'codex',
+    }
     expect(parseUiPrefs(JSON.stringify(stored))).toEqual(stored)
   })
 
@@ -104,17 +108,26 @@ describe('parseUiPrefs', () => {
     expect(parseUiPrefs('{"terminalFontSize":18}')).toEqual({
       terminalFontSize: 18,
       sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
+      sourceFilter: 'all',
     })
     expect(parseUiPrefs('{"showDebugBar":false}')).toEqual({
       terminalFontSize: DEFAULT_TERMINAL_FONT_SIZE,
       sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
+      sourceFilter: 'all',
     })
+  })
+
+  it('accepts a known source filter and falls back for an unknown one', () => {
+    expect(parseUiPrefs('{"sourceFilter":"claude"}').sourceFilter).toBe('claude')
+    expect(parseUiPrefs('{"sourceFilter":"bogus"}').sourceFilter).toBe('all')
+    expect(parseUiPrefs('{"sourceFilter":7}').sourceFilter).toBe('all')
   })
 
   it('clamps and ignores malformed fields without discarding the valid ones', () => {
     expect(parseUiPrefs('{"terminalFontSize":99,"showDebugBar":false}')).toEqual({
       terminalFontSize: MAX_TERMINAL_FONT_SIZE,
       sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
+      sourceFilter: 'all',
     })
     expect(parseUiPrefs('{"terminalFontSize":"large","showDebugBar":"yes"}')).toEqual(
       DEFAULT_UI_PREFS
@@ -122,6 +135,7 @@ describe('parseUiPrefs', () => {
     expect(parseUiPrefs('{"terminalFontSize":null,"showDebugBar":false}')).toEqual({
       terminalFontSize: DEFAULT_TERMINAL_FONT_SIZE,
       sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
+      sourceFilter: 'all',
     })
   })
 })
@@ -135,7 +149,11 @@ describe('readUiPrefs', () => {
         showDebugBar: false,
       }),
     })
-    expect(readUiPrefs(storage)).toEqual({ terminalFontSize: 16, sidebarWidth: 360 })
+    expect(readUiPrefs(storage)).toEqual({
+      terminalFontSize: 16,
+      sidebarWidth: 360,
+      sourceFilter: 'all',
+    })
   })
 
   it('returns the defaults when the key is absent', () => {
@@ -158,15 +176,19 @@ describe('readUiPrefs', () => {
 describe('storeUiPrefs', () => {
   it('round-trips through storage under the prefs key', () => {
     const storage = fakeStorage()
-    storeUiPrefs(storage, { terminalFontSize: 22, sidebarWidth: 410 })
+    storeUiPrefs(storage, { terminalFontSize: 22, sidebarWidth: 410, sourceFilter: 'claude' })
 
-    expect(readUiPrefs(storage)).toEqual({ terminalFontSize: 22, sidebarWidth: 410 })
+    expect(readUiPrefs(storage)).toEqual({
+      terminalFontSize: 22,
+      sidebarWidth: 410,
+      sourceFilter: 'claude',
+    })
     expect(storage.values.has(UI_PREFS_STORAGE_KEY)).toBe(true)
   })
 
   it('clamps the font size before writing', () => {
     const storage = fakeStorage()
-    storeUiPrefs(storage, { terminalFontSize: 99, sidebarWidth: 9999 })
+    storeUiPrefs(storage, { terminalFontSize: 99, sidebarWidth: 9999, sourceFilter: 'mcp' })
 
     expect(readUiPrefs(storage).terminalFontSize).toBe(MAX_TERMINAL_FONT_SIZE)
     expect(readUiPrefs(storage).sidebarWidth).toBe(MAX_SIDEBAR_WIDTH)

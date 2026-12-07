@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PtyClient } from '../src/client/pty-client.ts'
 import { originsForProject } from '../src/shared/runtime.ts'
 import {
   getActiveServer,
@@ -411,8 +412,25 @@ describe('OpenCode V2 Plugin API', () => {
     it('creates server with custom port and hostname when specified', async () => {
       const server = await getOrCreateServer({ port: 0, hostname: '127.0.0.1' })
       expect(server).toBeDefined()
-      expect(server.server.url.protocol).toBe('http:')
-      expect(server.server.url.hostname).toBe('127.0.0.1')
+      expect(server.origin.startsWith('http:')).toBe(true)
+      expect(server.hostname).toBe('127.0.0.1')
+    })
+
+    it('uses the daemon-owned web server instead of starting a local one', async () => {
+      const notices: Notice[] = []
+      const fake = Object.create(PtyClient.prototype) as PtyClient
+      Object.assign(fake, {
+        webStart: async () => 'http://127.0.0.1:12345',
+        webPublishNotice: async (notice: Notice) => {
+          notices.push(notice)
+        },
+      })
+      const surface = await getOrCreateServer({}, fake)
+      expect(surface.origin).toBe('http://127.0.0.1:12345')
+      expect(surface.port).toBe(12345)
+      expect(surface.getWsUrl()).toBe('ws://127.0.0.1:12345/ws')
+      surface.publishNotice({ message: 'hello', variant: 'info' })
+      expect(notices).toHaveLength(1)
     })
 
     it('autostarts server when autostart option is true in ctx.options', async () => {
@@ -429,7 +447,7 @@ describe('OpenCode V2 Plugin API', () => {
 
       const active = getActiveServer()
       expect(active).not.toBeNull()
-      expect(active?.server.url.hostname).toBe('127.0.0.1')
+      expect(active?.hostname).toBe('127.0.0.1')
     })
 
     it('publishes a findable origin, because the context says where the project is', async () => {
@@ -452,7 +470,7 @@ describe('OpenCode V2 Plugin API', () => {
 
         const records = originsForProject(project)
         expect(records).toHaveLength(1)
-        expect(records[0]?.port).toBe(getActiveServer()?.server.port)
+        expect(records[0]?.port).toBe(getActiveServer()?.port)
       } finally {
         stopActiveServer()
         if (previous === undefined) delete process.env.PTY_RUNTIME_DIR

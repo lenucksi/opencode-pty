@@ -5,5 +5,11 @@ looks like.
 
 A machine with a long archive is NOT dumped wholesale: at most 50 sessions are
 listed, running first. Use `pattern` (a case-insensitive substring over title,
-description, command, agent and id), `status` and `limit` (up to 200) to narrow
-the answer. The result says how many sessions matched and how many were omitted.
+description, command, agent and id), `status`, `limit` (up to 200) and `offset`
+to narrow or page the answer. The result says how many sessions matched and how
+many were omitted.
+
+Archived sessions are included until retention removes them. A pruned archive
+cannot be read again: if a known id is missing, `pty_list` with a pattern is the
+only way to see what remains - retrying `pty_screen` on the old id will not
+bring it back.

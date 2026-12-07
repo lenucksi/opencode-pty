@@ -12,6 +12,20 @@ upstream notice and this fork's.
 | [ghostty-web](https://github.com/anomalyco/ghostty-web)           | MIT     | The VT parser behind `pty_screen` and the browser terminal. Pinned as a maintained fork with a local patch whose upstream pull request is pending. |
 | [shekohex/opencode-pty](https://github.com/shekohex/opencode-pty) | MIT     | The upstream project this repository forks.                                                                                                        |
 
+## Harness icons
+
+The origin badges in the web sidebar are the harnesses' own SVGs, vendored
+unchanged under `src/web/client/public/assets/icons/`:
+
+| Badge    | Source                                                                                                             | Licence |
+| -------- | ------------------------------------------------------------------------------------------------------------------ | ------- |
+| OpenCode | [anomalyco/opencode](https://github.com/anomalyco/opencode), `services/site/public/brand/files/` at `4ce9196f1532` | MIT     |
+| Claude   | [gilbarbara/logos](https://github.com/gilbarbara/logos), `logos/claude-code.svg` at `875d71c5a8e4`                 | CC0-1.0 |
+| Codex    | [gilbarbara/logos](https://github.com/gilbarbara/logos), `logos/codex-dark.svg` at `875d71c5a8e4`                  | CC0-1.0 |
+
+They mark which surface started a session; the full sentence stays in the
+badge's `alt`/`title`, so the meaning is never carried by an image alone.
+
 ## The dependencies
 
 The full notice is **generated, not written**: `bun pm licenses --json` plus the

@@ -42,6 +42,26 @@ describe('agentterm-admin argument parsing', () => {
     expect(parseArgs(['--help'])).toEqual({ help: true })
     expect(parseArgs(['-h'])).toEqual({ help: true })
   })
+
+  it('parses the daemon lifecycle actions', () => {
+    const parsed = parseArgs(['daemon', 'restart-all'])
+    expect('help' in parsed).toBe(false)
+    if ('help' in parsed) return
+    expect(parsed.command).toBe('daemon')
+    expect(parsed.daemonAction).toBe('restart-all')
+    expect(() => parseArgs(['daemon', 'nonsense'])).toThrow('daemon needs one of')
+  })
+
+  it('parses list filters and rejects malformed values', () => {
+    const parsed = parseArgs(['list', '--pattern', 'build', '--status', 'running', '--limit', '3'])
+    expect('help' in parsed).toBe(false)
+    if ('help' in parsed) return
+    expect(parsed.pattern).toBe('build')
+    expect(parsed.status).toBe('running')
+    expect(parsed.limit).toBe(3)
+    expect(() => parseArgs(['list', '--status', 'nope'])).toThrow('--status must be')
+    expect(() => parseArgs(['list', '--limit', '0'])).toThrow('--limit must be')
+  })
 })
 
 describe('agentterm-admin CLI', () => {
@@ -64,7 +84,7 @@ describe('agentterm-admin CLI', () => {
     printHuman('list', '1 session, 1 running', [
       { id: 'pty_1', status: 'running', command: 'sleep', args: ['30'], title: 'waiter' },
     ])
-    expect(String(logs.mock.calls[1]?.[0])).toContain('pty_1  running  sleep 30  waiter')
+    expect(String(logs.mock.calls[1]?.[0])).toContain('pty_1  running  waiter  sleep 30')
 
     printHuman('doctor', 'no problems found', {})
     expect(logs).toHaveBeenCalledTimes(3) // the message, the row, the doctor message
@@ -77,6 +97,12 @@ describe('agentterm-admin CLI', () => {
     expect(await run(['--help'])).toBe(0)
     expect(logs).toHaveBeenCalled()
     expect(String(logs.mock.calls[0]?.[0])).toContain('Usage:')
+  })
+
+  it('runs daemon status without starting one', async () => {
+    const socketPath = `/tmp/opencode-pty-status-missing-${process.pid}.sock`
+    expect(await run(['daemon', 'status', '--socket', socketPath])).toBe(0)
+    expect(String(logs.mock.calls.at(-1)?.[0])).toContain('no daemon is running')
   })
 
   it('exits two on a parse error', async () => {

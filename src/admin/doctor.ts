@@ -212,13 +212,26 @@ export async function inspectSockets(socketPath: string): Promise<SocketStatus[]
   )
 }
 
-function duplicateValues(values: (string | null)[]): string[] {
-  const counts = new Map<string, number>()
-  for (const value of values) {
-    if (value === null) continue
-    counts.set(value, (counts.get(value) ?? 0) + 1)
+/**
+ * The pid that actually answers an origin's address.
+ *
+ * A record names the process that wrote it; a recycled port names somebody else
+ * entirely. Grouping by the record's pid therefore invents duplicates that are
+ * one live server and several stale notes. The answering pid is the identity.
+ */
+function answeringPid(origin: OriginStatus): number {
+  return origin.health?.pid ?? origin.record.pid
+}
+
+function duplicateOwners(values: { key: string | null; owner: number }[]): string[] {
+  const owners = new Map<string, Set<number>>()
+  for (const { key, owner } of values) {
+    if (key === null) continue
+    const seen = owners.get(key) ?? new Set<number>()
+    seen.add(owner)
+    owners.set(key, seen)
   }
-  return [...counts.entries()].filter(([, count]) => count > 1).map(([value]) => value)
+  return [...owners.entries()].filter(([, seen]) => seen.size > 1).map(([key]) => key)
 }
 
 /**
@@ -247,11 +260,14 @@ export async function diagnose(
 
   const live = origins.filter((origin) => origin.live)
   const duplicates: DoctorDuplicates = {
-    projects: duplicateValues(live.map((origin) => origin.key)),
-    ports: duplicateValues(
-      live.map((origin) =>
-        origin.address === null ? null : `${origin.record.hostname}:${origin.record.port}`
-      )
+    projects: duplicateOwners(
+      live.map((origin) => ({ key: origin.key, owner: answeringPid(origin) }))
+    ),
+    ports: duplicateOwners(
+      live.map((origin) => ({
+        key: origin.address === null ? null : `${origin.record.hostname}:${origin.record.port}`,
+        owner: answeringPid(origin),
+      }))
     ),
     sockets: sockets.filter((socket) => socket.answering).map((socket) => socket.path),
   }
@@ -288,7 +304,17 @@ export async function diagnose(
   for (const port of duplicates.ports) {
     findings.push(`more than one live server advertises ${port}`)
   }
+  // One record can be a note about a port that now belongs to another process.
+  // Group those by the stale record so four ports do not become twelve findings.
+  const superseded = new Map<number, { answer: number; ports: Set<number> }>()
   for (const origin of origins) {
+    const answer = origin.health?.pid
+    if (origin.live && answer !== undefined && answer !== origin.record.pid) {
+      const entry = superseded.get(origin.record.pid) ?? { answer, ports: new Set<number>() }
+      entry.ports.add(origin.record.port)
+      superseded.set(origin.record.pid, entry)
+      continue
+    }
     if (origin.own && !origin.live) {
       findings.push(
         origin.generation !== null && origin.generation === ownGeneration
@@ -318,6 +344,13 @@ export async function diagnose(
         `server on port ${origin.record.port} answers but pid ${origin.record.pid} is gone (pid namespace mismatch or recycled port)`
       )
     }
+  }
+  for (const [recordPid, entry] of superseded) {
+    findings.push(
+      `stale record pid ${recordPid} is superseded by the server that answers on port ${[
+        ...entry.ports,
+      ].join(', ')} (pid ${entry.answer})`
+    )
   }
   if (findings.length === 0) findings.push('no problems found')
 

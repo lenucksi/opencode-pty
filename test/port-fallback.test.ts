@@ -28,6 +28,34 @@ async function findFreePort(): Promise<number> {
   return port
 }
 
+/**
+ * Bind a whole fallback range.
+ *
+ * A free port found a moment ago can be taken by another process before the loop
+ * reaches it. Retrying with a fresh base is what keeps this case about the
+ * fallback logic instead of about a neighbour's race.
+ */
+async function blockFallbackRange(): Promise<{
+  port: number
+  blockers: Array<ReturnType<typeof Bun.serve>>
+}> {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const port = await findFreePort()
+    const blockers: Array<ReturnType<typeof Bun.serve>> = []
+    try {
+      for (let p = port; p <= port + MAX_PORT_FALLBACK_ATTEMPTS; p++) {
+        blockers.push(
+          Bun.serve({ port: p, hostname: '127.0.0.1', fetch: () => new Response('blocked') })
+        )
+      }
+      return { port, blockers }
+    } catch {
+      for (const blocker of blockers) blocker.stop(true)
+    }
+  }
+  throw new Error('could not reserve a free fallback range')
+}
+
 describe('Port resolution helpers', () => {
   describe('resolveWebPort', () => {
     it('returns 0 (OS-assigned) when no port is configured', () => {
@@ -124,13 +152,7 @@ describe('Port fallback binding', () => {
   })
 
   it('binds an OS-assigned port when the explicit port and every fallback are taken', async () => {
-    const port = await findFreePort()
-    const blockers: Array<ReturnType<typeof Bun.serve>> = []
-    for (let p = port; p <= port + MAX_PORT_FALLBACK_ATTEMPTS; p++) {
-      blockers.push(
-        Bun.serve({ port: p, hostname: '127.0.0.1', fetch: () => new Response('blocked') })
-      )
-    }
+    const { port, blockers } = await blockFallbackRange()
     const blocked = new Set(blockers.map((server) => server.port))
     try {
       await using server = await PTYServer.createServer({ port, hostname: '127.0.0.1' })
@@ -182,10 +204,10 @@ describe('V2 plugin setup resilience', () => {
     // The server came up on a fallback port and the warning was logged.
     const active = getActiveServer()
     expect(active).not.toBeNull()
-    expect(Number(active?.server.url.port)).not.toBe(port)
+    expect(active?.port).not.toBe(port)
     expect(warnings.some((args) => String(args).includes('in use'))).toBe(true)
 
-    const health = await fetch(`http://127.0.0.1:${Number(active?.server.url.port)}/health`)
+    const health = await fetch(`http://127.0.0.1:${active?.port}/health`)
     expect(health.status).toBe(200)
   })
 })

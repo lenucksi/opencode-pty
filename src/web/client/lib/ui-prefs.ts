@@ -11,17 +11,30 @@ export const MIN_SIDEBAR_WIDTH = 220
 export const MAX_SIDEBAR_WIDTH = 520
 export const DEFAULT_SIDEBAR_WIDTH = 300
 
+/** Which surfaces' sessions the sidebar lists. */
+export type SourceFilter = 'all' | 'opencode' | 'claude' | 'codex' | 'mcp'
+export const SOURCE_FILTERS: readonly SourceFilter[] = ['all', 'opencode', 'claude', 'codex', 'mcp']
+
+export function parseSourceFilter(value: unknown): SourceFilter {
+  return typeof value === 'string' && SOURCE_FILTERS.includes(value as SourceFilter)
+    ? (value as SourceFilter)
+    : 'all'
+}
+
 /** Client-side presentation preferences that are not part of the server API. */
 export interface UiPrefs {
   /** Terminal font size in CSS pixels. */
   terminalFontSize: number
   /** Width of the session sidebar in CSS pixels. */
   sidebarWidth: number
+  /** Only show sessions from this surface. */
+  sourceFilter: SourceFilter
 }
 
 export const DEFAULT_UI_PREFS: UiPrefs = {
   terminalFontSize: DEFAULT_TERMINAL_FONT_SIZE,
   sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
+  sourceFilter: 'all',
 }
 
 /**
@@ -72,6 +85,7 @@ export function parseUiPrefs(value: string | null | undefined): UiPrefs {
   return {
     terminalFontSize: coerceFontSize(record.terminalFontSize),
     sidebarWidth: coerceSidebarWidth(record.sidebarWidth),
+    sourceFilter: parseSourceFilter(record.sourceFilter),
   }
 }
 
@@ -96,6 +110,7 @@ export function storeUiPrefs(storage: PreferenceStorage | null | undefined, pref
   const payload: UiPrefs = {
     terminalFontSize: clampFontSize(prefs.terminalFontSize),
     sidebarWidth: clampSidebarWidth(prefs.sidebarWidth),
+    sourceFilter: parseSourceFilter(prefs.sourceFilter),
   }
   try {
     storage.setItem(UI_PREFS_STORAGE_KEY, JSON.stringify(payload))

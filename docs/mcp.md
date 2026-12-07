@@ -35,16 +35,21 @@ bun run src/mcp/entry.ts
 For a harness without Bun, compile a single Linux executable:
 
 ```bash
-bun run build:mcp-bin      # dist/bin/agentterm-mcp
-claude mcp add --scope local pty -- /abs/path/dist/bin/agentterm-mcp
+bun run build:bin          # dist/bin/agentterm
+claude mcp add --scope local pty -- /abs/path/dist/bin/agentterm mcp
 ```
 
-The compiled server has no source tree to hand the daemon, so it starts its own
-daemon as `agentterm-mcp --daemon`. Everything else is unchanged: same socket,
-same archive, same shared sessions with the OpenCode plugin and the web UI.
-Rebuild the binary after a code change and per target platform (linux-x64 here).
-Sessions spawned through this server carry the harness name from `initialize`;
-the web UI shows it as a badge beside each session.
+The compiled binary carries every route: `agentterm mcp`, `admin`, `admin-mcp`
+and `web`. The daemon is embedded too — it re-enters the same binary with
+`--daemon` — so there is no separate daemon script. Everything else is
+unchanged: same socket, same archive, same shared sessions with the OpenCode
+plugin and the web UI. Rebuild the binary after a code change and per target
+platform (linux-x64 here).
+Sessions spawned through this server carry the harness name from `initialize`
+and a group title of `Claude Code · <project>` (or the equivalent for another
+client); the web UI shows that group with the harness's own SVG beside each
+session. The OpenCode TUI hides those sessions by default — `/pty-scope` there
+shows everything, and the web UI's **Source** selector filters by harness.
 
 The route has no plugin options, so display-filter handling is configured through
 the server's environment: `"env": { "PTY_OUTPUT_FILTER": "warn" }` with `off`,
@@ -67,7 +72,7 @@ collected.
 
 ## Installing it
 
-`agentterm-mcp install` prints the two edges this package is reached through, and
+`agentterm mcp install` (or `agentterm install`) prints the two edges this package is reached through, and
 writes the one it owns:
 
 - **OpenCode** loads the package as a plugin, so the entry belongs in `opencode.json`
@@ -107,7 +112,7 @@ browser for a headless harness.
 
 `pty-usage` is one text with three doors. OpenCode loads it as a skill; MCP
 exposes the same text as a prompt and as the resource `agentterm://usage`;
-Claude Code's file-based skills get `SKILL.md` printed by `agentterm-mcp install
+Claude Code's file-based skills get `SKILL.md` printed by `agentterm mcp install
 --harness=claude` (write it to `~/.claude/skills/agentterm/SKILL.md`). No copied
 prose — all three come from `PTY_USAGE_SKILL`.
 

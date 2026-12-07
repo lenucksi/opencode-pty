@@ -408,10 +408,12 @@ export class SessionStore {
     if (!this.enabled) return false
 
     const known = this.index.some((entry) => entry.id === id)
-    if (!moveToTrash(this.root, id)) return false
-
-    this.forgetIndexEntry(id)
-    return known
+    const moved = moveToTrash(this.root, id)
+    // The index entry has to go even when the directory is already gone: that is
+    // the state a failed saveIndex() leaves behind, and an entry with no directory
+    // is immortal - prune() can never reclaim it.
+    if (known) this.forgetIndexEntry(id)
+    return moved
   }
 
   /** Put a removed session back, reindexing it from the archive's own metadata. */
@@ -448,10 +450,9 @@ export class SessionStore {
     if (!this.enabled) return false
 
     const known = this.index.some((entry) => entry.id === id)
-    if (!removeArchive(this.root, id)) return false
-
-    this.forgetIndexEntry(id)
-    return known
+    const removed = removeArchive(this.root, id)
+    if (known) this.forgetIndexEntry(id)
+    return removed
   }
 
   clear(): number {
@@ -592,7 +593,11 @@ export class SessionStore {
     try {
       if (!existsSync(path)) return
       const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'))
-      this.index = Array.isArray(parsed) ? (parsed as PersistedSession[]) : []
+      // An entry whose directory is gone cannot be inspected, restored or pruned;
+      // it only inflates every listing. Drop it at the boundary that reads the file.
+      this.index = (Array.isArray(parsed) ? (parsed as PersistedSession[]) : []).filter(
+        (entry) => typeof entry?.id === 'string' && existsSync(join(this.root, entry.id))
+      )
     } catch (error) {
       logPtyEvent('warn', 'archived session index is unreadable, starting fresh', error)
       this.index = []

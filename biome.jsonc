@@ -3,7 +3,8 @@
   // commit message is not one a reader of this file will find.
   "$schema": "node_modules/@biomejs/biome/configuration_schema.json",
   "files": {
-    "includes": ["**", "!bun.lock"],
+    // Vendored third-party SVGs stay byte-identical to their pinned upstreams.
+    "includes": ["**", "!bun.lock", "!src/web/client/public/assets/icons/**"],
     "ignoreUnknown": true,
   },
   "overrides": [

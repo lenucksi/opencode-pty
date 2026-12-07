@@ -576,13 +576,19 @@ export function setManagerNotifier(notifier: SessionNotifier | null): void {
 }
 
 // Daemon mode: the plugin can delegate to a daemon process over IPC.
+import { defaultSocketPath, socketAnswers } from '../../client/daemon-start.ts'
 import { isProcessAlive, PtyClient, sharedDaemonPid } from '../../client/pty-client.ts'
 
 let _ptyClient: PtyClient | null = null
 let _daemonMode = false
 
 export function enableDaemonMode(
-  options: { socketPath?: string; stateDir?: string; daemonBin?: string } = {}
+  options: {
+    socketPath?: string
+    stateDir?: string
+    daemonBin?: string
+    allowStart?: boolean
+  } = {}
 ): void {
   _ptyClient = new PtyClient(options)
   _daemonMode = true
@@ -593,7 +599,12 @@ export function getPtyManager(): PTYManager | PtyClient {
 }
 
 export async function connectToDaemon(
-  options: { socketPath?: string; stateDir?: string; daemonBin?: string } = {}
+  options: {
+    socketPath?: string
+    stateDir?: string
+    daemonBin?: string
+    allowStart?: boolean
+  } = {}
 ): Promise<void> {
   if (!_ptyClient) {
     _ptyClient = new PtyClient(options)
@@ -660,7 +671,12 @@ export async function restartDaemon(): Promise<{
   newPid: number | null
 }> {
   if (_daemonMode && _ptyClient) return _ptyClient.restartDaemon()
-  if (sharedDaemonPid() === null) return { oldPid: null, newPid: null }
+  const pid = sharedDaemonPid()
+  // A pid file naming a dead process is not a daemon to restart. Without the
+  // socket check, `restart` silently starts one and calls that a restart.
+  if (pid === null || !isProcessAlive(pid) || !(await socketAnswers(defaultSocketPath()))) {
+    return { oldPid: null, newPid: null }
+  }
   const client = new PtyClient()
   try {
     return await client.restartDaemon()

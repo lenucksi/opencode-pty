@@ -60,6 +60,18 @@ describe('an asset a rebuild added', () => {
   })
 })
 
+describe('a vendored icon a running server never saw at startup', () => {
+  it('is served from disk under /assets, without a restart', async () => {
+    // The sidebar points at /assets/icons/...: a server whose route map predates the
+    // icons still answers through the existing /assets fallback.
+    const response = await serveStaticFallback(get('/assets/icons/claude.svg'))
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Content-Type')).toContain('svg')
+    expect(await response.text()).toContain('<svg')
+  })
+})
+
 describe('a path the app does not have', () => {
   it('lands on the app, under its own address', async () => {
     const response = await serveStaticFallback(get('/sessions/that/no/longer/exists'))

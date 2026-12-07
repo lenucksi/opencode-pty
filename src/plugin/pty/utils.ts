@@ -20,7 +20,10 @@ export function describeError(error: unknown): string {
 export async function buildSessionNotFoundError(id: string): Promise<Error> {
   const archived = await getPtyManager().describeMissingSession(id)
   if (!archived) {
-    return new Error(`PTY session '${id}' not found. Use pty_list to see active sessions.`)
+    return new Error(
+      `PTY session '${id}' not found: it is neither live nor archived. It may have been pruned by archive retention; ` +
+        `pty_list({ pattern: '${id}' }) shows what remains. A pruned transcript cannot be read again.`
+    )
   }
 
   const lines = [

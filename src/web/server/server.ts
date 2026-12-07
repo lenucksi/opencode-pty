@@ -317,6 +317,11 @@ export class PTYServer implements Disposable {
     })
   }
 
+  /** The address a client opens; the bound address, not the requested one. */
+  public get origin(): string {
+    return this.server.url.origin
+  }
+
   public getWsUrl(): string {
     return `${this.server.url.origin.replace(/^http/, 'ws')}${routes.websocket.path}`
   }

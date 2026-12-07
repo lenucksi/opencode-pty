@@ -6,7 +6,7 @@ import { diagnose, inspectOrigins, socketCandidates } from '../src/admin/doctor.
 import { projectKey, type OriginRecord } from '../src/shared/runtime.ts'
 
 /** A tiny server that answers the one route doctor checks. */
-function healthServer(): { port: number; stop: () => void } {
+function healthServer(pid = process.pid): { port: number; stop: () => void } {
   const server = Bun.serve({
     port: 0,
     hostname: '127.0.0.1',
@@ -17,7 +17,7 @@ function healthServer(): { port: number; stop: () => void } {
         status: 'healthy',
         timestamp: new Date().toISOString(),
         generation: 'gen-live',
-        pid: process.pid,
+        pid,
         uptime: 1,
         sessions: { total: 0, active: 0 },
         websocket: { connections: 0 },
@@ -88,21 +88,38 @@ describe('admin doctor', () => {
     expect(report.findings.some((finding) => finding.includes('another instance runs'))).toBe(true)
   })
 
-  it('finds duplicate project keys and ports among live records', async () => {
+  it('finds duplicate project keys served by two different live processes', async () => {
+    const second = healthServer(process.pid + 1)
+    try {
+      const shared = {
+        hostname: '127.0.0.1',
+        directory: '/tmp/duplicated-project',
+        startedAt: Date.now() + 2,
+      }
+      publish({ ...shared, pid: process.pid, port: server.port }, 'duplicate-a.json')
+      publish({ ...shared, pid: process.pid + 1, port: second.port }, 'duplicate-b.json')
+      const report = await diagnose(root, `${root}/missing.sock`)
+      expect(report.duplicates.projects).toContain(projectKey('/tmp/duplicated-project'))
+      expect(report.findings.some((finding) => finding.includes('live servers for project'))).toBe(
+        true
+      )
+    } finally {
+      second.stop()
+    }
+  })
+
+  it('does not count recycled-port records as duplicate live servers', async () => {
     const shared = {
       hostname: '127.0.0.1',
       port: server.port,
-      directory: '/tmp/duplicated-project',
-      startedAt: Date.now() + 2,
+      directory: '/tmp/recycled-project',
+      startedAt: Date.now() + 3,
     }
-    publish({ ...shared, pid: process.pid }, 'duplicate-a.json')
-    publish({ ...shared, pid: process.pid + 1 }, 'duplicate-b.json')
+    publish({ ...shared, pid: process.pid }, 'recycled-a.json')
+    publish({ ...shared, pid: process.pid + 1 }, 'recycled-b.json')
     const report = await diagnose(root, `${root}/missing.sock`)
-    expect(report.duplicates.projects).toContain(projectKey('/tmp/duplicated-project'))
-    expect(report.duplicates.ports).toContain(`127.0.0.1:${server.port}`)
-    expect(report.findings.some((finding) => finding.includes('live servers for project'))).toBe(
-      true
-    )
+    expect(report.duplicates.ports).not.toContain(`127.0.0.1:${server.port}`)
+    expect(report.findings.some((finding) => finding.includes('is superseded by'))).toBe(true)
   })
 
   it('flags a socket file that no daemon answers', async () => {

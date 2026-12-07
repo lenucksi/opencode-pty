@@ -552,6 +552,21 @@ describe('PTY Tools', () => {
       expect(result).toContain('Showing: 5 of 30 matching session(s)')
       expect(result).toContain('truncated: 25 more')
       expect(result).not.toContain('[pty_0] api')
+
+      const page = await ptyList.execute(
+        { pattern: 'build', status: 'exited', limit: 5, offset: 10 },
+        {
+          sessionID: 'parent',
+          messageID: 'msg',
+          agent: 'agent',
+          abort: new AbortController().signal,
+          metadata: () => {},
+          ask: async () => {},
+          directory: '/repo',
+          worktree: '/repo',
+        }
+      )
+      expect(page).toContain('Showing: 5 of 30 matching session(s) from offset 10')
     })
 
     it('should handle no sessions', async () => {

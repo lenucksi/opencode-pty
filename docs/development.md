@@ -62,6 +62,15 @@ credentials, and `PTY_CAPTURE_MODEL` overrides the model — but it does call a
 model, so it is not part of `test:local`. The browser is 1920x1080, the PTY keeps
 the geometry the web terminal reports, and the clips are scaled to 1280x720.
 
+`bun run capture:claude` records the MCP route with a real Claude Code login:
+the compiled binary is registered as an MCP server, Claude starts a PTY session
+through it, and the web pane switches from Claude's own session to the one it
+started and back. It writes `docs/media/web-ui-claude.gif` and its still
+`web-ui-claude.png`. This one is **human-only** — it always needs a valid
+Claude login and makes a real model call, so it is deliberately absent from
+`test:local` and every CI workflow. It needs a fresh
+`bun run build:bin` first.
+
 ### Manual TUI resize check
 
 Resize negotiation is covered by unit tests (`SessionLifecycleManager.resize`) and

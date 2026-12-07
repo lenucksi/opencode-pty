@@ -41,7 +41,7 @@ describe('the V2 server start publishes a findable origin', () => {
 
     const records = originsForProject(project)
     expect(records).toHaveLength(1)
-    expect(records[0]?.port).toBe(server.server.port)
+    expect(records[0]?.port).toBe(server.port)
     // The directory the record is keyed on, not a temp path that happens to
     // match: the key is what a reader computes from its own session.
     expect(records[0]?.directory).toBe(project)
@@ -55,11 +55,11 @@ describe('the V2 server start publishes a findable origin', () => {
     // another instance's. Invisibility is the honest outcome, and it is why the
     // V2 call site has to pass ctx.location.
     const server = await getOrCreateServer({ hostname: '127.0.0.1' })
-    expect(server.server.port).toBeGreaterThan(0)
+    expect(server.port).toBeGreaterThan(0)
 
     const { readOrigins } = await import('../src/shared/runtime.ts')
     expect(originsForProject(project)).toEqual([])
-    expect(readOrigins().some((record) => record.port === server.server.port)).toBe(false)
+    expect(readOrigins().some((record) => record.port === server.port)).toBe(false)
   })
 
   test('two servers for two projects are told apart', async () => {
@@ -71,7 +71,7 @@ describe('the V2 server start publishes a findable origin', () => {
       const { PTYServer } = await import('../src/web/server/server.ts')
       const second = await PTYServer.createServer({ directory: other })
       try {
-        const firstPort = first.server.port
+        const firstPort = first.port
         const secondPort = second.server.port
         if (firstPort === undefined || secondPort === undefined) {
           throw new Error('a bound server reported no port')

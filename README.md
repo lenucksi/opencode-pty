@@ -66,8 +66,8 @@ Without Bun at runtime, build a single Linux executable from the checkout and po
 the harness at it directly — the binary starts its daemon from itself:
 
 ```bash
-bun run build:mcp-bin   # dist/bin/agentterm-mcp
-claude mcp add --scope local pty -- /abs/path/dist/bin/agentterm-mcp
+bun run build:bin   # dist/bin/agentterm
+claude mcp add --scope local pty -- /abs/path/dist/bin/agentterm mcp
 ```
 
 ## Why agentterm?
@@ -110,8 +110,9 @@ notifications instead of polling — like tmux, but agent-native.
   not a Bash replacement: the nine `pty_*` tools are added next to whatever shell tool
   the harness already has.
 - **As an admin CLI** — `agentterm-admin list|inspect|stop|remove|restart|doctor` manages
-  the shared daemon and its sessions from outside OpenCode. `doctor` reports sockets,
-  pids, daemon generations and ports, and tells a foreign instance from a stale record.
+  sessions, and `agentterm-admin daemon status|start|stop|restart|restart-all` manages the
+  daemon itself. `doctor` reports sockets, pids, daemon generations and ports, and tells a
+  foreign instance from a stale record.
 - **As an admin MCP server** — `agentterm-admin-mcp` exposes the same operations as
   six tools, for a harness that manages the daemon itself.
 - **As a web terminal** — `agentterm-web` serves the same interface against the daemon,
@@ -130,6 +131,12 @@ It will call `pty_spawn`, wait for `<pty_exited>`/`pty_wait`, and report the URL
 That recording is a real run against a free model: the sidebar grows the `api`
 session while the agent works, and the answer comes back with the port the
 process printed.
+
+The same works from Claude Code over MCP: Claude starts a PTY session through
+the compiled binary, and the web pane switches from Claude's own session to the
+one Claude started — and back. The recording (`bun run capture:claude`) is made
+by hand, because it needs a Claude login with usage credits; it is not part of
+CI.
 
 The recording at the top continues with the human side: the sidebar opens with
 the sessions grouped by conversation, `/pty-sessions` enlarges one into the
@@ -205,6 +212,18 @@ pty_wait({ id: "pty_..." })
 pty_screen({ id: "pty_..." })
 ```
 
+```bash
+# One daemon per user; explicit lifecycle
+agentterm-admin daemon status
+agentterm-admin daemon start
+agentterm-admin daemon restart       # nothing to restart -> no start
+agentterm-admin daemon restart-all
+agentterm-admin daemon stop
+
+# Session list: one line per session, filtered and bounded
+agentterm-admin list --status running --limit 20
+```
+
 ## Configuration
 
 Environment variables (full table in [`docs/configuration.md`](docs/configuration.md)):
@@ -217,8 +236,8 @@ Environment variables (full table in [`docs/configuration.md`](docs/configuratio
 | `PTY_WEB_HOSTNAME`     | `::1`        | Web UI bind host                           |
 | `PTY_OUTPUT_FILTER`    | `strip`      | `off`, `warn`, `strip` or `reject` for MCP |
 
-Plugin options (V2): `port`, `hostname`, `autostart`, `daemon`, `stateDir`, `retention`,
-`outputFiltering`. `outputFiltering` is `off`, `warn`, `strip` (default) or `reject`
+Plugin options (V2): `port`, `hostname`, `autostart`, `daemon`, `daemonStart`,
+`idleTimeoutMs`, `stateDir`, `retention`, `outputFiltering`. `outputFiltering` is `off`, `warn`, `strip` (default) or `reject`
 and controls display filters such as `| head`/`| tail` in PTY commands; `pty_spawn`
 accepts a per-call `filterMode` override. Archive retention (`maxSessions`,
 `maxAgeDays`, `maxBytesPerSession`) is enforced on the shared on-disk archive; see
@@ -294,7 +313,8 @@ bun run test:local   # full quality gate (~15 steps)
 bun run test:llm     # real model, costs tokens
 bun run capture:demo # regenerate docs/media/web-ui-demo.gif
 bun run capture:tui  # regenerate docs/media/tui-demo.gif and tui-settings.png
-bun run capture:agent # regenerate web-ui-agent.gif and tui-panel-demo.gif (free model)
+bun run capture:agent  # regenerate web-ui-agent.gif and tui-panel-demo.gif (free model)
+bun run capture:claude # regenerate web-ui-claude.gif (needs a Claude login; human only, not CI)
 ```
 
 See [`docs/development.md`](docs/development.md).

@@ -133,8 +133,8 @@ describe('OpenCode V2 Live Integration', () => {
       hostname: simulatedContext.options?.hostname,
     })
 
-    expect(server.server.url.port).toBe('48999')
-    expect(server.server.url.hostname).toBe('127.0.0.1')
+    expect(server.port).toBe(48999)
+    expect(server.hostname).toBe('127.0.0.1')
   })
 
   it('resolves parent session titles through the V2 host client', async () => {

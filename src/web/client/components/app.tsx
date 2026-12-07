@@ -210,7 +210,7 @@ export function App() {
   const [docsOpen, setDocsOpen] = useState(false)
 
   const { preference: themePreference, scheme, setPreference: setThemePreference } = useTheme()
-  const { prefs, setTerminalFontSize, setSidebarWidth } = useUiPrefs()
+  const { prefs, setTerminalFontSize, setSidebarWidth, setSourceFilter } = useUiPrefs()
 
   // The sidebar is a preference, not a layout accident: dragging the separator
   // changes the pane width, and the terminal's ResizeObserver does the rest.
@@ -540,6 +540,8 @@ export function App() {
           onThemePreferenceChange={setThemePreference}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenDocs={() => setDocsOpen(true)}
+          sourceFilter={prefs.sourceFilter}
+          onSourceFilterChange={setSourceFilter}
           docsButtonRef={docsButtonRef}
           settingsButtonRef={settingsButtonRef}
         />

@@ -3,8 +3,10 @@ import { browserStorage } from '../lib/theme.ts'
 import {
   clampFontSize,
   clampSidebarWidth,
+  parseSourceFilter,
   readUiPrefs,
   storeUiPrefs,
+  type SourceFilter,
   type UiPrefs,
 } from '../lib/ui-prefs.ts'
 
@@ -12,6 +14,7 @@ interface UseUiPrefsResult {
   prefs: UiPrefs
   setTerminalFontSize: (size: number) => void
   setSidebarWidth: (width: number) => void
+  setSourceFilter: (filter: SourceFilter) => void
 }
 
 /**
@@ -34,5 +37,9 @@ export function useUiPrefs(): UseUiPrefsResult {
     setPrefs((prev) => ({ ...prev, sidebarWidth: clampSidebarWidth(width) }))
   }, [])
 
-  return { prefs, setTerminalFontSize, setSidebarWidth }
+  const setSourceFilter = useCallback((filter: SourceFilter) => {
+    setPrefs((prev) => ({ ...prev, sourceFilter: parseSourceFilter(filter) }))
+  }, [])
+
+  return { prefs, setTerminalFontSize, setSidebarWidth, setSourceFilter }
 }

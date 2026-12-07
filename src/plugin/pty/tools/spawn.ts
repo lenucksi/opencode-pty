@@ -18,7 +18,7 @@ import { resolveParentSessionTitles } from '../parent-session-title.ts'
 import { checkCommandPermission, checkWorkdirPermission } from '../permissions.ts'
 import { describeError } from '../utils.ts'
 import { getToolRoute, type ToolRoute } from './description.ts'
-import { currentHarness } from './route-meta.ts'
+import { currentHarness, routeTitle } from './route-meta.ts'
 import DESCRIPTION from './spawn.txt'
 
 /**
@@ -217,7 +217,8 @@ export const ptySpawn = tool({
     // The web sidebar cannot ask the host later - especially once this session
     // is archived or served by the standalone daemon - so the title is resolved
     // here, while the host is still present, and stored with the session.
-    const parentSessionTitle = (await resolveParentSessionTitles([sessionId]))[sessionId]
+    const parentSessionTitle =
+      (await resolveParentSessionTitles([sessionId]))[sessionId] ?? routeTitle()
     const info = await spawnOrExplain(
       rendered,
       async () =>

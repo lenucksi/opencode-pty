@@ -58,6 +58,8 @@ export interface PanelSession {
   readonly parentAgent?: string
   /** Parent conversation title captured at spawn, before the host could go away. */
   readonly parentSessionTitle?: string
+  /** Which surface started the session; absent in older archives. */
+  readonly source?: string
   /** ISO: when the process started. */
   readonly createdAt?: string
   /**

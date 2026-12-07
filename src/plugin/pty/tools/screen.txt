@@ -38,3 +38,7 @@ Output:
 Cost: the replay is proportional to the retained output and bounded by the
 buffer cap. It is a read of the program's *state*, not a poll: prefer one call
 over repeated ones.
+
+An id that is neither live nor archived was never in this daemon, or its archive
+was pruned by retention. `pty_screen` cannot reconstruct it; use
+`pty_list({ pattern })` to see what remains instead of retrying the same id.

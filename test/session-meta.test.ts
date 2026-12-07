@@ -9,6 +9,7 @@ import {
   sessionCommandLine,
   sessionDetailLine,
   sessionOrigin,
+  sessionSourceBucket,
   sessionSidebarMeta,
   sessionTiming,
   sessionTooltip,
@@ -185,22 +186,32 @@ describe('groupSessionsByParent', () => {
 describe('sessionOrigin', () => {
   it('names the OpenCode plugin and the agent that started a session', () => {
     expect(sessionOrigin({ source: 'opencode', parentAgent: 'build' })).toEqual({
-      icon: 'OC',
+      iconName: 'opencode',
       label: 'Started by the OpenCode plugin (build agent)',
     })
   })
 
   it('names the MCP harness from initialize', () => {
     expect(sessionOrigin({ source: 'mcp', harness: 'claude-code' })).toEqual({
-      icon: 'C',
-      label: 'Started through MCP by claude-code',
+      iconName: 'claude',
+      label: 'Started through MCP by Claude Code',
     })
-    expect(sessionOrigin({ source: 'mcp', harness: 'codex' })?.icon).toBe('X')
-    expect(sessionOrigin({ source: 'mcp' })?.icon).toBe('M')
+    expect(sessionOrigin({ source: 'mcp', harness: 'codex' })?.iconName).toBe('codex')
+    expect(sessionOrigin({ source: 'mcp' })?.iconName).toBe('mcp')
   })
 
   it('has no marker for legacy sessions with no recorded origin', () => {
     expect(sessionOrigin({})).toBeNull()
+  })
+})
+
+describe('sessionSourceBucket', () => {
+  it('buckets by the surface that started the session', () => {
+    expect(sessionSourceBucket({ source: 'opencode' })).toBe('opencode')
+    expect(sessionSourceBucket({ source: 'mcp', harness: 'claude-code' })).toBe('claude')
+    expect(sessionSourceBucket({ source: 'mcp', harness: 'codex' })).toBe('codex')
+    expect(sessionSourceBucket({ source: 'mcp' })).toBe('mcp')
+    expect(sessionSourceBucket({})).toBe('all')
   })
 })
 
@@ -225,6 +236,13 @@ describe('parentSessionGroupTitle', () => {
     ])
 
     expect(parentSessionGroupTitle(required(groups[0]), {})).toBe('Provision the staging host')
+  })
+
+  it('names an MCP group by its harness when no title was stored', () => {
+    const groups = groupSessionsByParent([
+      session({ id: 'one', parentSessionId: 'mcp-42', source: 'mcp', harness: 'claude-code' }),
+    ])
+    expect(parentSessionGroupTitle(required(groups[0]), {})).toBe('Claude Code')
   })
 
   it('falls back to the stable id and labels manual web API sessions', () => {

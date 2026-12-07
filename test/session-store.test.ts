@@ -133,6 +133,17 @@ describe('SessionStore', () => {
     expect(store.list()).toEqual([])
   })
 
+  it('forgets an index entry whose directory is already gone', () => {
+    const root = tempRoot()
+    const store = makeStore({ root })
+    store.startSession(sessionInfo())
+    // The divergence a failed saveIndex() leaves behind: the entry stays, the
+    // directory is gone. Removing it must drop the entry, not leave it immortal.
+    rmSync(join(root, 'pty_test'), { recursive: true, force: true })
+    expect(store.remove('pty_test')).toBe(false)
+    expect(store.list().some((entry) => entry.id === 'pty_test')).toBe(false)
+  })
+
   it('prunes by age and by count', () => {
     let clock = Date.UTC(2026, 8, 1, 12, 0, 0)
     const store = makeStore({ now: () => clock, retention: { maxSessions: 10, maxAgeDays: 7 } })

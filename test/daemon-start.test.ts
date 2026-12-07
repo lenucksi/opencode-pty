@@ -10,10 +10,11 @@
  */
 
 import { afterEach, describe, expect, it } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { PtyClient } from '../src/client/pty-client.ts'
 import { daemonArgv, socketPollDelay, waitForSocket } from '../src/client/daemon-start.ts'
 
 const dirs: string[] = []
@@ -52,6 +53,24 @@ describe('daemonArgv', () => {
     expect(
       daemonArgv({ daemonBin: '/does/not/exist.ts', socketPath: '/s', stateDir: '/d' })
     ).toEqual(['setsid', process.execPath, '--daemon', '--socket', '/s', '--state-dir', '/d'])
+  })
+})
+
+describe('explicit-only start', () => {
+  it('fails with the socket path instead of starting a daemon', async () => {
+    const socketPath = join(caseDir(), 'ptyd.sock')
+    const client = new PtyClient({
+      socketPath,
+      stateDir: join(caseDir(), 'state'),
+      allowStart: false,
+      startTimeoutMs: 100,
+    })
+    try {
+      await expect(client.connect()).rejects.toThrow('did not start')
+      expect(existsSync(socketPath)).toBe(false)
+    } finally {
+      client.disconnect()
+    }
   })
 })
 

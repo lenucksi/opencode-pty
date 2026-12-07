@@ -193,12 +193,29 @@ export const Plugin: PluginV2 = define({
     const useDaemon = ctx.options?.daemon === true || process.env.PTY_DAEMON === '1'
     if (useDaemon) {
       try {
+        if (ctx.options?.idleTimeoutMs !== undefined) {
+          process.env.PTY_IDLE_TIMEOUT_MS = String(ctx.options.idleTimeoutMs)
+        }
+        if (ctx.options?.autostart) {
+          process.env.PTY_WEB_AUTOSTART = '1'
+          if (ctx.options.port !== undefined) process.env.PTY_WEB_PORT = String(ctx.options.port)
+          if (ctx.options.hostname !== undefined) {
+            process.env.PTY_WEB_HOSTNAME = ctx.options.hostname
+          }
+        }
         const { connectToDaemon } = await import('../plugin/pty/manager.ts')
         await connectToDaemon({
           stateDir: ctx.options?.stateDir,
+          allowStart: ctx.options?.daemonStart !== 'never',
         })
         logPtyEvent('info', 'connected to pty daemon')
       } catch (error) {
+        if (ctx.options?.daemonStart === 'never') {
+          // Falling back here would create a second session owner beside a daemon
+          // that may still appear. `never` means the caller must start one.
+          logPtyEvent('error', 'daemon unavailable and daemonStart is never', error)
+          throw error
+        }
         logPtyEvent('warn', 'daemon unavailable, using in-process manager', error)
       }
     }
@@ -247,7 +264,7 @@ export const Plugin: PluginV2 = define({
           store: await getPtyManager().getSessionStore(),
           ...(notifier ? { notifier } : {}),
           restored,
-          webUrl: `${server.server.url.origin}/`,
+          webUrl: `${server.origin}/`,
           ...(ctx.app?.version ? { hostVersion: ctx.app.version } : {}),
         })
       } catch (error) {
