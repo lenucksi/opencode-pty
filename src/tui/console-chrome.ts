@@ -79,6 +79,26 @@ export function scrollbarThumb(
  * track is a box with a background rather than a run of spaces, so it covers the row
  * whatever the measured width turns out to be; only the thumb's position is computed.
  */
+/**
+ * A stable row holder for the sideways bar.
+ *
+ * The bar itself reads `state.screen`, and the console block's accessor used to call it
+ * eagerly. That made the block track the screen, so every poll replaced the whole
+ * console - including its scrollbox - and the reader's scroll position died with the
+ * old widget. This holder is created once; only its children accessor re-reads.
+ */
+export function consoleBar(view: SessionPanelView): unknown {
+  return jsx('box', {
+    width: '100%',
+    height: 1,
+    flexShrink: 0,
+    children: (): unknown[] => {
+      const bar = horizontalBar(view)
+      return bar === null ? [] : [bar]
+    },
+  })
+}
+
 export function horizontalBar(view: SessionPanelView): unknown {
   const visible = view.state.consoleWidth
   if (visible <= 0) return null

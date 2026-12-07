@@ -9,7 +9,7 @@ import {
   type PanelSession,
   sessionDurationMs,
 } from './lib.ts'
-import { horizontalBar, keyHints } from './console-chrome.ts'
+import { consoleBar, keyHints } from './console-chrome.ts'
 import { listHeader, rowFor } from './session-list.ts'
 import { screenNodes } from './screen-nodes.ts'
 import type { Tones } from './tones.ts'
@@ -359,7 +359,10 @@ export function sessionPanelView(view: SessionPanelView) {
       // Gated by the SELECTION, not by `chosen`: `selected` is exactly what the poll's
       // `noteSessionSelected` writes and the spot the frame relied on before.
       if (view.state.selected === null) return []
-      return [identityLine(view, chosen), framedScreen(view), horizontalBar(view)]
+      // `consoleBar` is a stable holder: only its own children accessor reads the
+      // screen. Calling `horizontalBar(view)` here made this block track the screen,
+      // rebuilt the scrollbox on every poll, and threw the reader's offset away.
+      return [identityLine(view, chosen), framedScreen(view), consoleBar(view)]
     },
   })
 

@@ -130,6 +130,10 @@ Open it from the command palette or with `/pty-sessions`. It lists this conversa
 processes only, so a conversation that started none says so rather than showing an empty
 box.
 
+The console follows new output only while you are at its bottom. Scroll up and it
+stays where you put it; scroll back to the bottom and it follows the newest output
+again. The scrollbox is native opentui state, not a polling toggle.
+
 ![The TUI sidebar with grouped running and finished sessions](media/tui-sidebar.png)
 
 ![Inspecting PTY sessions in the panel, fullscreen and send dialog](media/tui-panel-demo.gif)
