@@ -17,7 +17,7 @@ opencode session is still running when you open a new one.
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": [{ "package": "@lenucksi/agentterm/v2", "options": { "daemon": true } }]
+  "plugins": [{ "package": "@lenucksi/agentterm", "options": { "daemon": true } }]
 }
 ```
 
@@ -27,38 +27,59 @@ opencode session is still running when you open a new one.
 PTY_DAEMON=1 opencode
 ```
 
-### Option 3: Manual
+If the daemon cannot be reached, the plugin logs the failure and falls back to an
+in-process manager — unless `daemonStart` is `never`, which fails the tool call
+instead (see below).
 
-Start the daemon yourself, then point the plugin at it:
+### Option 3: Start it yourself
 
 ```bash
-agentterm daemon start
-# or from a source checkout:
+agentterm-admin daemon start
+```
+
+The daemon is not a separate program: it re-enters the same binary with
+`--daemon` (a compiled build), or from a source checkout:
+
+```bash
 bun run src/daemon/index.ts --socket /tmp/ptyd.sock --state-dir ~/.local/share/opencode-pty
 ```
 
-```json
-{
-  "plugins": [
-    {
-      "package": "@lenucksi/agentterm/v2",
-      "options": { "daemon": true, "socketPath": "/tmp/ptyd.sock" }
-    }
-  ]
-}
-```
+There is no `agentterm daemon` route; `agentterm` dispatches `mcp`, `admin`,
+`admin-mcp`, `web` and `install`. All daemon lifecycle commands live under
+`agentterm-admin daemon …` (equivalently `agentterm admin daemon …`, the same
+route).
+
+There is also no `socketPath` plugin option. A client that must use a different
+socket says so on the command line (`--socket PATH`); the plugin always uses the
+default socket below.
 
 `daemonStart: "never"` disables the implicit start: a tool call then fails with
-the socket path and the `agentterm daemon start` command instead of inventing a
-daemon. The default is `auto`.
+the socket path and the `agentterm-admin daemon start` command instead of
+inventing a daemon. The default is `auto`.
+
+## Daemon lifecycle commands
+
+| Command                              | What it does                                                                                                    |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `agentterm-admin daemon status`      | Report every daemon that answers. Read-only, starts nothing.                                                    |
+| `agentterm-admin daemon start`       | Start one if none answers; does nothing when one already does.                                                  |
+| `agentterm-admin daemon stop`        | Stop the answering daemon; its sessions go with it.                                                             |
+| `agentterm-admin daemon restart`     | Roll the answering daemon. No daemon answering means no start ("nothing to restart").                           |
+| `agentterm-admin daemon restart-all` | Roll every daemon that answers (useful with several runtime dirs).                                              |
+| `agentterm-admin restart`            | The session CLI's restart: connect (starting a daemon if none answers), then roll it. Ends all of its sessions. |
+| `/pty-daemon-restart` (in opencode)  | The same restart from inside a conversation; it reports old and new pid.                                        |
+
+A restart ends every session the daemon owns — that is what rolling the process
+means, and why it is a deliberate command rather than something an upgrade does
+silently.
 
 ## How it works
 
 1. The plugin checks whether a daemon answers on the socket. A file alone is not
-   an answer.
+   an answer: only a successful connect counts.
 2. If not, and `daemonStart` is `auto`, it starts the daemon detached from
-   opencode. The start is serialized by `ptyd.lock`; the daemon itself claims
-   `<state-dir>/ptyd.owner.json` before it binds.
+   opencode. The start is serialized by `ptyd.lock` beside the socket; the
+   daemon itself claims `<state-dir>/ptyd.owner.json` before it binds.
 3. Every client — plugin, MCP, web, admin — connects to that one socket.
 4. All tool calls go through IPC to the daemon.
 5. The daemon pushes output and status updates back to the client.
@@ -66,35 +87,63 @@ daemon. The default is `auto`.
    only when starting is allowed.
 7. If the connection drops, the client reconnects with exponential backoff.
 
-One daemon owns one archive root. A second daemon that finds a live owner for
-the same archive refuses to start; a different user or a different container
-with its own `$HOME` is a different archive and therefore a different daemon.
-The web UI belongs to the daemon as well: `agentterm web` asks it for the URL
-instead of starting a second HTTP server.
+### Single owner
 
-## Architecture
+Three files make "one daemon per machine and archive" true:
 
-```
-┌─────────────┐     Unix socket     ┌─────────────┐
-│   opencode  │ ◄─────────────────► │   daemon    │
-│   plugin    │   NDJSON over IPC   │  (PTYs)     │
-│  (client)   │                     │  (store)    │
-└─────────────┘                     └─────────────┘
-```
+- `ptyd.sock` — the one path. A daemon that finds a live socket there exits
+  instead of stealing it. A stale one is removed, but only after a connect has
+  proved nobody answers, and only when the file is older than the bind window.
+- `ptyd.pid` — the pid of the daemon that owns the socket, written `0600` when
+  it binds and removed when it stops, and only by the daemon that owns the path.
+- `ptyd.owner.json` in the state directory — the daemon that owns the archive
+  root. The socket and the archive are different keys: a second
+  `XDG_RUNTIME_DIR` (ssh without `pam_systemd`, a container, a login shell) can
+  produce a second socket while both daemons write the same `index.json`. The
+  owner file makes that impossible rather than merely unlikely: the first daemon
+  creates it with `O_EXCL`, a second one that finds a live owner exits.
 
-- **Daemon**: owns PTYManager, SessionStore, socket server
-- **Client (plugin)**: thin wrapper, forwards tool calls via IPC
-- **Push**: daemon pushes raw_data, session_update, session_removed, exit_notification
-- **Heartbeat**: client sends heartbeat every 30s; daemon shuts down after 2h
-  with no clients and no running sessions
+The start lock `ptyd.lock` is taken with `O_EXCL` as well, so its existence is
+the lock; a lock left behind by a client that died is taken over, because a dead
+owner must not block the machine forever. Losing starters wait for the socket
+instead of spawning a second daemon.
+
+A different user, or a different container with its own `$HOME`, is a different
+archive and therefore a different daemon.
+
+### Web UI ownership
+
+In daemon mode the daemon owns the one web server. The plugin, the MCP route and
+`agentterm web` ask it for the URL instead of each starting their own, so there
+is one port and one origin record rather than one per OpenCode location.
+`agentterm web` prints that address and stays a thin client; it never binds a
+second port against the same sessions.
+
+Without a daemon (the default) the plugin serves the interface in-process, as it
+always did.
 
 ## Socket location
 
-Default: `$XDG_RUNTIME_DIR/opencode-pty/ptyd.sock` (or `/tmp/opencode-pty/ptyd.sock`)
+Default: `$XDG_RUNTIME_DIR/opencode-pty/ptyd.sock`, and
+`/tmp/opencode-pty/ptyd.sock` when `XDG_RUNTIME_DIR` is unset.
+
+`PTY_RUNTIME_DIR` moves the directory the server publishes its **origin record**
+in; it does not move the daemon socket in this release (the socket path is
+derived from `XDG_RUNTIME_DIR` alone). To talk to a daemon on another socket,
+pass `--socket PATH` to `agentterm-admin`.
+
+The socket sits in a directory created `0700`. The socket file's own mode is
+whatever the umask gives it; it is not chmod'ed to `0600` in this release — that
+hardening step is a later milestone. Until then the protection is directory
+permissions plus the fact that the web API has no authentication: keep it
+local.
 
 ## State directory
 
-Default: sessions root (from `sessionsRoot()`). Override with `--state-dir`.
+Default: sessions root (from `sessionsRoot()`, i.e.
+`$XDG_STATE_HOME/opencode/opencode-pty/sessions`, falling back to
+`~/.local/state/...`). Override with the `stateDir` plugin option or
+`--state-dir`.
 
 ## Idle timeout
 
@@ -102,6 +151,22 @@ The daemon shuts down after 2 hours with **no clients and no running sessions**
 (`PTY_IDLE_TIMEOUT_MS` overrides this). A daemon with a live session never exits
 on idle: those PTY masters have no other owner. Sessions are flushed to disk
 before shutdown; on next startup, running archives are marked lost.
+
+## Upgrading from 1.2.1
+
+The daemon is a separate process running the code that started it, so upgrading
+the package does not upgrade a daemon that is already running — a rebuilt daemon
+does not take effect on an opencode restart either. Roll it explicitly:
+
+```bash
+agentterm-admin daemon restart
+```
+
+That ends every session the daemon owns, so do it at a moment you choose. A
+plugin that meets a daemon speaking another protocol version logs a warning
+("the daemon speaks another version of the protocol") rather than failing
+somewhere later as a missing method. See [`upgrade.md`](upgrade.md) for the full
+1.2.1 → 1.3.0 note.
 
 ## Debugging
 
@@ -130,13 +195,11 @@ Stop it explicitly:
 agentterm-admin daemon stop
 ```
 
-`agentterm-admin restart` still means "roll the daemon and end its sessions";
-`daemon restart` is the same operation under the daemon namespace and refuses to
-start a daemon that was not running.
-
 ## Limitations
 
 - Opt-in only (default: in-process, sessions don't survive restarts)
 - Web UI and TUI panel work in daemon mode but use the daemon's session list
 - Exit notifications require the daemon to have a notifier configured (automatic in daemon mode)
 - Sessions are not shared across reboots (in-memory daemon state is lost)
+- The web API has no authentication. This release is local-only: keep the UI on
+  loopback and do not share its URL.

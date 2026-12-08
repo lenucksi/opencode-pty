@@ -30,13 +30,23 @@ If you name it "task" or "process" or anything else, the agent will sometimes ru
 1. Run opencode with the plugin.
 2. Run slash command `/pty-open-background-spy`.
 
-This will start the background sessions observer cockpit server and launch the browser with web UI, at the root address (`http://127.0.0.1:4200/`, or whatever port the plugin was given). A path the app does not have redirects there, so a stale bookmark or a typo still lands on the interface with a URL you can type.
+This starts the daemon's web server (or reuses the one it already has) and opens
+the browser at its root.
+
+**There is no fixed address.** The server binds `::1` and lets the OS assign the
+port, so the URL is different on every start. Pass `port` in the plugin options or
+set `PTY_WEB_PORT` to pin a port; `PTY_WEB_HOSTNAME` moves the bind address. To
+read the address instead of guessing it, run `/pty-show-server-url`, or
+`agentterm web`, which prints it on stdout. A path the app does not have redirects
+to the root, so a stale bookmark or a typo still lands on the interface.
 
 ### Starting it without OpenCode
 
 The interface is also a binary of its own, for a harness that is not OpenCode:
 
 ```bash
+bunx -p @lenucksi/agentterm agentterm web
+# the legacy entrypoint still works:
 bunx -p @lenucksi/agentterm agentterm-web
 ```
 
@@ -45,13 +55,23 @@ once. The daemon is the state: the sessions, the archive and the generation live
 there, so the interface shows the same sessions an OpenCode instance would - and a
 machine with no daemon gets one started rather than an error.
 
-**No permission authorizer is installed on this path.** The interface is a human's
-own surface, and the host's rules are the host's business - but that also means
-anything that can reach the port can start a process, which is why it binds to the
-loopback address by default (`PTY_WEB_HOSTNAME` moves it).
-
 The server writes an origin record keyed by the directory it was started in, so a
 running OpenCode TUI can find it; the record is removed when the process ends.
+
+### The trust boundary: loopback only
+
+The web interface has **no authentication**, and neither the HTTP routes nor the
+WebSocket upgrade check `Origin` or `Host`. There is also **no permission
+authorizer** on this path: the interface is a human's own surface, and the host's
+rules are the host's business.
+
+The consequence is blunt: anything that can reach the port can read every session's
+output and start, write to or kill processes as the user running the daemon.
+
+So keep it on loopback. Do not expose the port (no reverse proxy, no port
+forwarding, no tunnel), and do not paste the URL into a chat, an issue or a shared
+document. `PTY_WEB_HOSTNAME` moves the bind address; pointing it at a non-loopback
+interface is a deliberate decision to trust that network, not a convenience.
 
 ### Version
 

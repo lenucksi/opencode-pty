@@ -18,12 +18,32 @@ run dev servers, watchers, REPLs and TUIs in the background, send them input, re
 their output on demand, and get notified when they exit. Multiple sessions, real
 terminal emulation, a web UI and a TUI panel.
 
-**Status:** actively maintained on `local/modernized` (1.2.1), published as
+**Status:** actively maintained on `local/modernized` (1.3.0), published as
 `@lenucksi/agentterm`. Fork of
 [shekohex/opencode-pty](https://github.com/shekohex/opencode-pty); features are kept in a
 shape that can be contributed upstream. The plugin id, the daemon socket and the state
 directory keep the name `opencode-pty`: renaming them would orphan the archive and the
 sidebar preferences of every existing install.
+
+**New in 1.3.0:** one daemon per archive with an explicit lifecycle, a web UI the
+daemon owns so every surface shares one instance, and a single `agentterm` dispatcher
+(`agentterm mcp|admin|admin-mcp|web|install`) with a compiled binary. The daemon is
+embedded in that binary and re-entered with `--daemon`; its lifecycle commands are
+`agentterm-admin daemon ...`.
+
+**Scope:** agentterm is a local tool. Its daemon socket and web UI are local trust
+surfaces: the web server has no authentication and no Origin/Host check, so keep the UI
+on loopback, do not expose the port to a network, and do not share its URL. Remote
+OpenCode/TUI access is not supported; an SSH port-forward reduces network exposure but
+does not close the local browser gap. See [`docs/upgrade.md`](docs/upgrade.md).
+
+## Project status
+
+Early software, provided as-is and without warranty (see [LICENSE](LICENSE)); it is not
+assured to be fit for any purpose. It may eat your lunch or run off with your dog.
+Security response is best effort and covers
+only the latest tagged release and `local/modernized`; see [SECURITY.md](SECURITY.md).
+Contributions follow [CONTRIBUTING.md](CONTRIBUTING.md); support is best effort.
 
 ![The PTY sidebar, session panel, fullscreen view and send dialog](docs/media/tui-panel-demo.gif)
 
@@ -228,13 +248,13 @@ agentterm-admin list --status running --limit 20
 
 Environment variables (full table in [`docs/configuration.md`](docs/configuration.md)):
 
-| Variable               | Default      | What it does                               |
-| ---------------------- | ------------ | ------------------------------------------ |
-| `PTY_MAX_BUFFER_LINES` | `50000`      | Lines kept per session                     |
-| `PTY_READ_MAX_TOKENS`  | `25000`      | Default `pty_read` budget                  |
-| `PTY_WEB_PORT`         | `0` (random) | Web UI port                                |
-| `PTY_WEB_HOSTNAME`     | `::1`        | Web UI bind host                           |
-| `PTY_OUTPUT_FILTER`    | `strip`      | `off`, `warn`, `strip` or `reject` for MCP |
+| Variable              | Default      | What it does                               |
+| --------------------- | ------------ | ------------------------------------------ |
+| `PTY_MAX_BUFFER_SIZE` | `1000000`    | Characters kept per session (about 1 MB)   |
+| `PTY_READ_MAX_TOKENS` | `25000`      | Default `pty_read` budget                  |
+| `PTY_WEB_PORT`        | `0` (random) | Web UI port                                |
+| `PTY_WEB_HOSTNAME`    | `::1`        | Web UI bind host                           |
+| `PTY_OUTPUT_FILTER`   | `strip`      | `off`, `warn`, `strip` or `reject` for MCP |
 
 Plugin options (V2): `port`, `hostname`, `autostart`, `daemon`, `daemonStart`,
 `idleTimeoutMs`, `stateDir`, `retention`, `outputFiltering`. `outputFiltering` is `off`, `warn`, `strip` (default) or `reject`
@@ -250,7 +270,7 @@ See `docs/configuration.md`.
 
 ## Status, versioning, upgrade
 
-- **Status**: actively maintained on `local/modernized` (1.2.1). Fork of
+- **Status**: actively maintained on `local/modernized` (1.3.0). Fork of
   [shekohex/opencode-pty](https://github.com/shekohex/opencode-pty); features are kept in a
   shape that can be contributed upstream.
 - **Versioning**: SemVer. Breaking changes get a major bump.
@@ -298,12 +318,17 @@ More detail: [`docs/how-it-works.md`](docs/how-it-works.md), [`docs/diagrams.md`
 
 - [`docs/api.md`](docs/api.md) — REST API and WebSocket streaming
 - [`docs/configuration.md`](docs/configuration.md) — environment variables, permissions, retention
+- [`docs/daemon.md`](docs/daemon.md) — the daemon, its lifecycle and the web server
+- [`docs/upgrade.md`](docs/upgrade.md) — upgrading from a previous release
 - [`docs/web-ui.md`](docs/web-ui.md) — Web UI features and starting it
 - [`docs/tui-panel.md`](docs/tui-panel.md) — TUI sidebar and session panel
 - [`docs/how-it-works.md`](docs/how-it-works.md) — buffer, paging, screen rendering
 - [`docs/credits.md`](docs/credits.md) — licence and the projects this stands on
 - [`docs/diagrams.md`](docs/diagrams.md) — sequence diagrams
 - [`docs/development.md`](docs/development.md) — local setup and quality gate
+- [`SECURITY.md`](SECURITY.md) — supported versions and private vulnerability reporting
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — contribution and test expectations
+- [`SUPPORT.md`](SUPPORT.md) — support scope and response expectations
 
 ## Local development
 

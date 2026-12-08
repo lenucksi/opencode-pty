@@ -3,7 +3,7 @@
 ## Local Development
 
 ```bash
-git clone https://github.com/shekohex/opencode-pty.git
+git clone https://github.com/lenucksi/opencode-pty.git
 cd opencode-pty
 bun install --force --frozen-lockfile # Reinstall the exact bun.lock dependency graph
 bun lint                              # Runs Biome linting checks
@@ -81,11 +81,52 @@ window: the TUI should reflow to the new width because `FitAddon` reports the ne
 version of this check belongs in the e2e (Playwright) suite; it is not run in
 headless environments without browser system libraries.
 
-To load a local checkout in OpenCode:
+### Loading a local checkout in OpenCode
+
+OpenCode accepts a plugin as a **directory**, never as a file: a path to
+`index.ts` is refused with `configured plugin path must be a directory`. Build
+first, because the host resolves the directory through its `package.json` `main`
+and that points into `dist/`:
+
+```bash
+bun run build:prod
+```
+
+Then create a wrapper directory and point the config at it:
+
+```bash
+mkdir -p ~/.config/opencode/plugins/agentterm-local
+cd ~/.config/opencode/plugins/agentterm-local
+printf '{"name":"agentterm-local","type":"module","main":"index.ts","private":true}\n' > package.json
+printf "export { default } from '/absolute/path/to/opencode-pty/dist/src/v2/index.js'\n" > index.ts
+printf "export { default } from '/absolute/path/to/opencode-pty/dist/src/tui/index.js'\n" > tui.ts
+```
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["file:///absolute/path/to/opencode-pty/index.ts"]
+  "plugins": ["file:///home/you/.config/opencode/plugins/agentterm-local"]
 }
 ```
+
+The wrapper directory is what makes the **TUI half** reachable. The host resolves
+the panel as `<configured plugin>/tui`, so only a directory can have one; a single
+`.ts` file has no place for a `tui.ts` beside it. Without that file the tools load
+and the sidebar simply has no panel, which looks like a broken panel rather than a
+missing declaration. It also keeps the V2 server entrypoint explicit: a directory
+is loaded through its own `main`, so the shim is the surest way to reach
+`dist/src/v2/index.js`.
+
+### Standalone binaries
+
+```bash
+bun run build:prod   # dist/web must exist first - build:bin embeds it
+bun run build:bin    # dist/bin/agentterm
+```
+
+`build:bin` compiles one Linux executable from `src/cli/entry.ts` with
+`dist/web` embedded as an asset, so run `build:prod` before it or the compile has
+no interface to embed. `build:mcp-bin` is an alias for the same command and
+produces the same `dist/bin/agentterm`; the binary serves MCP as
+`dist/bin/agentterm mcp`, which is the form to register with a harness that has no
+Bun at runtime.

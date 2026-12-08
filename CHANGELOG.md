@@ -7,24 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-08
+
 ### Added
 
-- **A single-file MCP executable for Linux.** `bun run build:mcp-bin` compiles the
-  MCP server and its Bun runtime into `dist/bin/agentterm-mcp`; a harness can point
-  at the binary directly without Bun, a checkout or `node_modules` in its command.
-  bun-pty embeds the platform's native library and ghostty-web embeds its WASM, so
-  the binary is self-contained.
-- **The MCP route now closes the surface gap.** `pty_webui` reports the web
-  interface URL (the MCP equivalent of `/pty-show-server-url`), `pty-usage` is a
-  resource at `agentterm://usage` as well as a prompt, and
-  `agentterm-mcp install --harness=claude` prints the guide as a Claude
-  `SKILL.md`. All three come from the same text.
+- **One daemon per archive root, with an explicit lifecycle.** An owner file and an
+  atomic start lock keep one daemon per archive, so a second `opencode` Location or a
+  project restart reuses it instead of binding its own. `daemonStart` chooses `auto` or
+  `never`, `agentterm-admin daemon status|start|stop|restart|restart-all` drives the
+  lifecycle by hand, and the daemon exits on idle only when it has no clients and no
+  sessions. The daemon now owns the one web server: the plugin, the MCP route and
+  `agentterm web` ask it for the URL instead of each starting a server of its own.
+- **One `agentterm` dispatcher, and a compiled binary.** `agentterm
+mcp|admin|admin-mcp|web|install` replaces five separate entry points; the
+  legacy npm bins stay. `bun run build:bin` compiles the dispatcher and its Bun runtime
+  into `dist/bin/agentterm`, and `build:mcp-bin` is an alias that emits the same
+  binary. A compiled client cannot spawn `bun <daemon entry>`, so it starts itself with
+  `--daemon` (`PTY_DAEMON_SELF`). bun-pty embeds the platform's native library,
+  ghostty-web embeds its WASM, and the binary embeds `dist/web`, so the web UI needs no
+  checkout and no `node_modules`.
+- **The MCP route now closes the surface gap.** `pty_webui` reports the web interface
+  URL (the MCP equivalent of `/pty-show-server-url`), `pty-usage` is a resource at
+  `agentterm://usage` as well as a prompt, and `agentterm-mcp install --harness=claude`
+  prints the guide as a Claude `SKILL.md`. All three come from the same text. The MCP
+  policy reads the project `opencode.json` and an optional route permissions file.
 - **The web sidebar can be resized.** Drag the separator beside it; the width is
-  persisted with the other UI preferences and the terminal pane follows through
-  the existing resize path.
+  persisted with the other UI preferences and the terminal pane follows through the
+  existing resize path.
 - **A session shows where it came from.** The row carries an `OC` badge for the
-  OpenCode plugin or a harness letter from MCP's `initialize` handshake (e.g.
-  `C` for Claude Code), with the full sentence in the tooltip.
+  OpenCode plugin or a harness letter from MCP's `initialize` handshake (e.g. `C` for
+  Claude Code), with the full sentence in the tooltip. Group headings keep a readable
+  name: the parent conversation's title is resolved at spawn and stored with the
+  session, so archived and MCP sessions no longer show `Session ses_…`.
+- **`agentterm-admin list` filters and bounds its output.** `pattern`, `status`,
+  `limit` and `offset` select one-line rows, and `doctor` groups its report by the
+  answering pid and forgets archive index entries whose directory is gone.
+
+### Changed
+
+- **The dependency floors follow the host.** `@opentui/core` and `@opentui/solid` move
+  to 0.9.13, the exact version `@opencode/theme` 2.4.5 pins, and the freshness pin and
+  its reason move with them; the gate asserts the installed host theme's OpenTUI floor.
+  Security overrides are asserted as floors instead of exact strings, so a patch bump is
+  not a test edit. `@opencode/plugin` and `@opencode/theme` are at 2.4.5.
+- **The tests wait for events instead of fixed sleeps.** PTY output, the notifier
+  callback and the checkpoint completion are awaited, and the broadcast fixtures stay
+  alive across the subscription window.
 
 ### Fixed
 
@@ -34,19 +62,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `pty_list` no longer dumps the whole shared archive: it shows at most 50
   sessions (200 max), running first, with `pattern`/`status` filters and an
   explicit truncation count.
-- The compiled MCP binary serves the web UI from embedded assets (no `/dist/web`
+- The compiled binary serves the web UI from embedded assets (no `/dist/web`
   on the filesystem) and accepts the harness's own project directory as a workdir
   without an extra `external_directory` rule.
 - The MCP permission gate now reads the V2 `permissions` array (mapping
   `shell` to `bash`), including global and project config; the V1 `permission`
   map is no longer accepted. A `sudo*` deny overrides a `*` allow.
-- Group headings keep a readable name: the parent conversation's title is
-  resolved at spawn and stored with the session, so archived and MCP sessions no
-  longer show `Session ses_…`.
-
+- The TUI console keeps its scrollbox across polls. The block called
+  `horizontalBar` eagerly, which read the screen and rebuilt the block on every poll;
+  a stable row now reads it lazily, so a fresh scrollbox no longer starts at the bottom
+  and drops the reader's offset.
 - The output-filter scan now sees `| head`/`| tail` inside an `&&`/`||` chain
-  (e.g. `cd … && ansible-playbook … 2>&1 | tail -16`). A filter whose exit status
-  drives a following command is still left alone.
+  (e.g. `cd … && ansible-playbook … 2>&1 | tail -16`), because `unbash` nests the
+  pipeline in an `AndOr` when a command is prefixed by `cd`/`export`/`env`. A filter
+  whose exit status drives a following command is still left alone.
+
+### Known limitations
+
+- This is a local-only release. The web UI and daemon socket are local trust surfaces:
+  the web server has no authentication and no Origin/Host check, and the socket is
+  protected by its parent directory rather than by a second credential.
+- Any local process, and any page in a local browser that can reach the loopback port,
+  can start or write to PTY sessions. Keep the UI on loopback, do not expose the port to
+  a network, and do not share its URL.
+- Remote OpenCode/TUI access is not supported. An SSH port-forward reduces network
+  exposure but does not close the local browser drive-by gap.
 
 ## [1.2.1] - 2026-12-03
 
@@ -868,309 +908,3 @@ beside the built-in sidebar items rather than replacing them.
   release out. It demanded a same-day bump instead, which is the outcome `minimumReleaseAge`
   exists to prevent, and the failure AGENTS.md records as "a gate stricter than the policy it
   enforces will fail on every publish". One package gave two answers in the same run: the
-  `@opencode/theme` `(dev)` row looked up 2.0.23 and failed, the `(peer)` row looked up 2.0.24
-  and waited it out. The target is now Update when it differs from Current, Latest otherwise.
-  `publishedAt` receives that version instead of the row, so which version is asked about is
-  assertable rather than something a test has to re-derive by parsing the table itself.
-- **`seroval` is overridden past a critical advisory that `solid-js` pins into the lockfile.**
-  `seroval@1.5.6` carries GHSA-mv8w… (thenable assimilation, critical) plus a high one, and
-  `solid-js@1.9.15` pins `~1.5.4` for both `seroval` and `seroval-plugins`. Only
-  `solid-js/web/dist/server.js` imports it - Solid's SSR build, and nothing in a terminal
-  plugin renders HTML - so both `bun audit` and Aislop's own
-  `security/vulnerable-dependency` rule were failing on code this package cannot reach.
-  Narrowing `bun audit` to `--production` was the first attempt and the wrong one: it would
-  have quieted one tool while leaving Aislop's rule unsatisfied, for an advisory still
-  installed. The override fixes both, and it sits inside the contract rather than past it -
-  `seroval-plugins` declares `seroval` as a peer of `^1.0`, so 1.6.8 is a version its own
-  package asks a consumer for. `bun audit` now reports no vulnerabilities across 430
-  packages. Same shape and same expiry as the existing `@babel/core` override:
-  `test/tui-package.test.ts` pins both values, and the override goes when `solid-js` ships a
-  fixed pin.
-- **Clicking a row in the sidebar opens the panel — the row had no click handler at all.**
-  Reported as "clicking a running session should open the panel too", and the reason it did
-  not is worth recording: `PanelView.onOpen` existed, was wired to a row, and no row ever
-  called it. Only the remove glyph carried a mouse handler, so `onOpen` was unreachable from
-  a row and the output could be opened from the palette and nowhere else. A prop that nothing
-  renders is not a wired prop. The row now opens on mouse-UP, with the mouse-DOWN stopped so
-  the press half cannot reach the section's own collapse toggle.
-- **The panel can drive the process on screen, through a command line rather than keys.** A
-  plugin gets named commands and no raw key events, so forwarding keystrokes would mean
-  binding every printable key - and `q`, the quit key of every full-screen program, belongs
-  to OpenCode's `diff.close`, whose command carries no `enabled` predicate and is therefore
-  live at all times. `ui.dialog.prompt` is the input the SDK genuinely offers, so `⌨ send` in
-  the header and `f4` open it, and the line is written to `/api/sessions/:id/input` with a
-  newline. `top` is fully usable this way. It is a command line, not a terminal: arrow keys
-  and raw control characters remain out of reach, and `htop` needs key handling this SDK does
-  not expose. The origin is resolved BEFORE the prompt opens - a test caught the earlier order,
-  which asked a reader with no server to talk to for input that could not be delivered.
-- **The panel has a footer, mirroring the web UI's identifiers-above-counters-below.** Id,
-  status, terminal size, output lines and the rendered screen's row count. Size and line count
-  are the ones that matter for a full-screen program: `top` given 120x40 and shown in 80
-  columns is wrapping, not a rendering fault. It is the framed screen's SIBLING, not a child,
-  because the screen grows to fill and a bar inside it would be pushed off the bottom.
-- **The panel's keys are exactly three, and two of them are keys the host left free.**
-  `ctrl+y` closes the panel and `f3` enlarges it; both also appear in the palette, which is
-  the route that cannot be taken away. Switching sessions deliberately has no key: OpenCode
-  has `session.list` on `<leader>l` and closes this panel as a side effect of leaving, so a
-  key here would only shadow a binding that already works. The obvious choices for "leave
-  this" were both taken - `escape` is `session.interrupt`, and `q` is `diff.close`, whose
-  command carries no `enabled` predicate and is therefore reachable at any time. Measured, of
-  the 167 binds in the host's keybind config.
-  `toggleFullscreen` exists only on `PanelInput`, which arrives inside the slot's render and
-  nowhere else - `ui.panel` is just `open`, `close` and `current` - so the claim records the
-  function it was handed and the key drives that.
-- **The session panel has a way out. It did not have one, and a reader reported the
-  consequence.** OpenCode has no key for closing a plugin panel: all four `panels.close()`
-  call sites in the TUI are side effects of something else - changing session, selecting a
-  terminal, opening the sidebar - so every route out of the panel was a DIFFERENT action
-  that happened to close it. Opening `/pty-sessions` therefore left a reader with a panel
-  they could not leave, and the only remaining move was killing the terminal. Three exits
-  now exist: a palette entry, `ctrl+y` (the command's id is
-  `opencode-pty.session-panel.close`, so it can be moved), and a `✕ close` control in the
-  panel header. The key is only live while a panel is open, because a binding that does
-  nothing the rest of the time teaches the reader to distrust the one time it matters.
-- **The panel's screen box fills the panel instead of claiming a row count.** It computed
-  half of `renderer.height` - the TERMINAL's height - and asked for that many rows inside a
-  panel far smaller, so the box overflowed the session view rather than filling it; a
-  reader reported the panel ignoring the available length. It now grows, which is both
-  correct and what the host's own terminal pane does. `panelScreenRows` is gone.
-- **An empty panel no longer draws an empty black rectangle.** The framed screen is drawn
-  only when a session is selected. Next to the sentence explaining that the conversation
-  started nothing, a large empty frame read as a rendering failure rather than an absence.
-  **It is read-only, and that is the SDK's ceiling rather than a choice.** `context.keymap`
-  offers exactly `layer()`, `dispatch()` and `shortcuts()`, so a plugin can bind named
-  commands and nothing else; there is no access to raw key events, and the host's own
-  terminal pane gets one through an internal TUI context a plugin does not receive. So
-  `pty_write` from free typing, scrolling the output and resizing are unreachable from a TUI
-  plugin on this version. What the panel adds over the dialog is that it is not modal, that
-  it is wider, and that it shows the processes of the conversation you are reading.
-- The theme's six colour slots are read in one place instead of four. Three surfaces draw
-  with them, and three copies of a palette is three places for a rename to miss.
-- **The panel's output dialog reads that screen instead of the plain buffer.** It asked
-  `/api/sessions/:id/buffer/plain`, which is `Bun.stripANSI(raw)`: the colour codes go and
-  the cursor movement goes with them, so a full-screen program's output arrived unpainted
-  with its layout gone - every repaint on its own line. The dialog now reads the screen
-  endpoint, which replays the same bytes through the same VT emulator `pty_screen` uses.
-  Measured on `printf '%b' 'top\r\nsecond\r\n\e[3;7Hmoved'`: the plain buffer yields
-  `moved`, the screen yields `      moved`. The rows are kept as they are, trailing blank
-  rows included, so a line too wide for the terminal occupies two rows in the dialog
-  exactly as it does on the terminal. `buffer/plain` itself is untouched - it is the right
-  answer to "what bytes did the program write", and `pty_read` and the web UI both depend
-  on it.
-- `GET /api/sessions/:id/screen` returns the rendered screen - lines, cursor,
-  colour spans - for a session. `buffer/plain` answers "what bytes did the program
-  write" and is unchanged: it is the ANSI-stripped byte stream, which is the right
-  answer to that question and what `pty_read` depends on. The new route answers
-  "what does it look like?", which that one cannot: the layout of a full-screen
-  program lives in the escape sequences, so stripping them leaves every repaint as
-  text on its own line. The web UI never needed this - it reconstructs the screen on
-  the client from the raw buffer - but a TUI plugin has no DOM and no renderer of
-  its own, so the server has to do the replay. It is the same `renderScreen` call
-  `pty_screen` makes, at the same geometry, and `?cols`/`?rows` render at another
-  size without resizing the session.
-
-### Changed
-
-- `@opentui/core`, `@opentui/solid`, `solid-js` and `@opencode/theme` are optional
-  peer dependencies, at the floors `@opencode/plugin` itself declares. They are
-  also development dependencies, so the TUI contract is type-checked in CI. A host
-  with no TUI can still install this package.
-
-### Fixed
-
-- **The poll stopped twitching the panel.** Every poll tick handed the panel state a list the
-  server had just built - the same CONTENT, but a new array of new objects every time - and the
-  claim's render spread the whole state into its reactive scope, which tracks every field: a tick
-  that only moved the clock re-laid the panel out. Two halves, same rule: a list-note now carries
-  over the rows it already shows (a row whose fields did not move keeps its object identity, a
-  changed row is the only one re-handed), and the claim hands the view the store rather than a copy,
-  so a watcher re-renders only what its field moved. Measured as a state rule and red-proved by
-  name ("keeps the rows' identity...").
-- **The send dialog's key chips fit a medium dialog.** At 60 columns (the width `dialogWidth`
-  hands a medium dialog) the chips row was longer than the dialog, and the reader measured the last
-  chip (`Enter`) running out at the edge - a wider test width had hidden it. The row wraps (the
-  host's own dialogs do, via `flexDrop`), the hint moved to the footer, and a narrow-width render
-  asserts every label drawn inside the box.
-- **The console now scrolls the history the emulator was holding, and stops selling blank
-  rows as content.** `/screen` answered with the visible screen only, so a line printed moments
-  ago left the panel's console for good - measured, the emulator HELD 103 scrollback rows for the
-  same session the `/screen` was answering with 81 screen rows, and the web UI scrolled all the
-  way up through the full transcript. The route now takes `?scrollback=<n>` (default 0, so
-  `pty_screen` and the web's client keep their exact shape) and prepends the older rows, oldest
-  first, within the replay window; the response says how many it added. The panel asks for the
-  history. And the consumer drops the trailing blank rows a screen has BY SHAPE: a fresh 81-row
-  run half-printed produced a console full of blanks with a scrollbar the reader measured
-  scrolling through before any output filled it.
-- **The console stays where the reader scrolled it, and the texts speak one language.** A reader
-  who scrolled up in a PTY console was dragged back to the bottom by the next poll, because the
-  scrollbox pinned itself unconditionally. The pin is now a decision (`scroll-keeper.ts`): it holds
-  only while the reader is at the bottom, releases while they are away - the view keeps its rows -
-  and resumes when they return. A fresh selection arms it, so a session the reader has not read
-  starts at its bottom like any screen they never scrolled. The host's own transcript is the
-  reference for the same rule. The run timer reads `endedAt` where a record has no `exitAt`, which
-  is what a 19-second build needed to stop claiming it had run 17 hours. And the session panel's
-  German leftovers (`N Sessionen… (aufklappen)`, `… und N weitere in der Sidebar`) are English,
-  like the sidebar next to them already was.
-- **The send dialog survived the gesture that opened it, and grew the keys it was missing.** The
-  dialog asked for on the panel header's mouse-down was dead on arrival: a click delivers a
-  mouse-down and a mouse-up, and by release time the host's dialog backdrop sat under the pointer,
-  whose mouse-up closes the dialog - so the field only stayed open while the button was held.
-  Reported by a reader, reproduced from the host's own backdrop handler
-  (`packages/tui/src/ui/dialog.tsx` in the opencode checkout). The opener now fires on mouse-up -
-  mousedown-only stays for the togglers, and a one-shot open belongs to the release. The dialog
-  itself is now the plugin's own rather than the SDK prompt, because the SDK one draws only a title
-  and a field: it has a `✕ close` the pointer can click, `enter submit · esc close` for the
-  keyboard, and a row of key chips (`Ctrl+C`, `Ctrl+D`, `Ctrl+Z`, `Esc`, `Tab`, `Enter`) that send
-  their control byte at once, without the typed line - `writeInput` posts bytes, so the chips are
-  data, and the ending key is data the line discipline reads as enter. The dialog settles once and
-  closes after, so a dismissal and a submission cannot interleave; the action keeps a blank-line
-  guard at the seam because a whitespace answer is neither a key nor a command.
-
-- **A row clicked in the sidebar now shows that process, even when its conversation is another
-  project's.** The sidebar lists PTYs from every project, while a panel belongs to ONE session and
-  listed only that session's processes - so a row whose conversation this project has never opened
-  showed nothing, in every tab. Measured: seven `Lizenz-Hashes erzeugen` runs whose parent was a
-  davx5 conversation from the day before, listed by the sidebar and by no panel at all. A click now
-  scopes the panel to the conversation the row names - the parent id needs no session to exist, it is
-  the key the PTY was recorded under - and the line above the console says which process is on
-  screen: title, date, state, and the conversation that started it, falling back to the parent id
-  when the host cannot name it. Opening the panel from the palette clears that scope, so it means
-  this conversation again.
-- **Sidebar rows and group headings wrapped in a narrow sidebar, splitting a group in two.** At ~36
-  columns chevron (2) + title (22) + meta (18) came to 42, and a text wraps by default: the heading
-  drew over two lines. The title is now the element that shrinks and never wraps, the state and the
-  controls are fixed, and the state is its own element rather than the tail of one string - a row cut
-  from its end lost `123456L` to `1` below 30 columns. (Committed one commit before this entry was
-  written; the code and its tests are in `bd2095e`.)
-- **The sidebar asks the server half where it is listening, instead of deriving it.** The origin
-  record is filed under the location the server was STARTED for, and one long-lived
-  `opencode serve --service` makes that unknowable: it hosts the plugin for every project the
-  user opens, so the record sits under the directory that process was started in while the panel
-  sits in a session somewhere else. Measured while chasing it - the record said `/var/home/j`
-  while the panel was in `.../homelab/openwrt-installer-lab`, with 376 sessions (48 of them
-  failed) behind a server that answered `/health`, and the panel read "not running". A plugin can
-  register an RPC method its TUI half calls (`@opencode/plugin/rpc`, `context.client.rpc`), so
-  this plugin now answers one question - where is the server - read off the live server object.
-  That needs no key and cannot be stale. The record is still tried next, since that is what a host
-  without RPC has, and a panel that can name neither still takes any healthy record, logged,
-  because a list from another instance beats no list at all. Starting a server stays where it was:
-  only a user who expanded the panel causes one.
-- **A sidebar store written before a field existed took the whole section down.** The host's
-  `store` persists an object and hands it back exactly as it was: `initial` is used only when
-  nothing was stored, and is never merged into what comes back. So every preference added after
-  a reader's first run is `undefined` until something writes it - and `filter` was read as a
-  string, reached `normalizeQuery`, and threw `undefined is not an object (evaluating
-'query.trim')` inside the `sidebar.content` slot on every render, which is why dismissing the
-  crash panel brought it straight back. The preferences are now repaired once per setup
-  (`fillMissingPrefs`), which also replaces a stored value of the wrong type, and covers
-  `collapsedGroups` from the same kind of store.
-- **The sidebar reported "not running" next to a healthy server, so its footer stayed empty.**
-  A PTY server files ONE origin record, under the location it was STARTED for, while the host
-  hands a plugin the SESSION's location (`packages/tui/src/routes/session/index.tsx` sets it
-  from `session().location`). A server that `autostart` started is filed under the app's default
-  location, so as soon as a session was moved - `/cd`, or opencode launched in one directory
-  with a session in a project below it - the two keys differed: the lookup matched records on
-  the directory exactly, found nothing, and the panel drew "not running" with no sessions. The
-  footer only draws when there is something to report, which is why it vanished with it.
-  Measured on a running 2.0.29: `findProjectOrigin("/var/home/j")` answered
-  `http://127.0.0.1:4200` while the panel's own key returned null, with 376 sessions
-  (48 of them failed - the footer said nothing) behind it. The panel now tries the session's
-  location first and the app's default second, so a moved session still reads its own project's
-  server rather than another one.
-
-## [0.5.1] - 2026-10-05
-
-### Fixed
-
-- The published tarball referenced a patch file it did not contain, so
-  `bun install` in the extracted package failed. `patches/` is now part of the
-  published files.
-
-## [0.5.0] - 2026-10-04
-
-The release that brings the web UI to parity with the tools, and makes the tools
-say what they actually did.
-
-### Added
-
-**Tools**
-
-- `pty_screen` returns the rendered screen rather than the byte stream, so a TUI
-  can be read as a TUI instead of as escape sequences.
-- `pty_wait` blocks until a session exits or produces matching output.
-- Every session is given a terminal size at spawn, and `pty_resize` lets the
-  agent change it. A program that formats for 80 columns and is given 40 wraps in
-  the wrong places, and nothing in the output says why.
-- Sessions are archived to disk and readable after a restart. A restart is
-  announced, and a session that exists only in the archive is labelled as such
-  rather than looking like a live one.
-- The usage guide ships as an embedded skill, so an agent is told how to drive
-  the tools when it needs to.
-
-**Web UI**
-
-- Documentation dialog, split for humans and for LLMs. The LLM half is the same
-  document the plugin hands the agent, so both read one source.
-- Settings for theme, terminal font size and a debug bar.
-- Session search, matching the parent OpenCode session as well as the process.
-- PTYs grouped by the OpenCode session that created them.
-- Download a transcript as text, with or without control characters.
-- Bulk removal with undo. Finished sessions move to the trash and come back;
-  running sessions are stopped, and the confirmation names both numbers, because
-  they are not the same kind of action.
-- Version and Git commit of the build that is actually running.
-
-**Terminal**
-
-- The terminal renders through ghostty-web: a full palette, adaptive light and
-  dark themes, bounded colour queries, mouse reporting, and copyable output
-  without a canvas selection.
-
-### Changed
-
-- `pty_read` no longer clamps lines silently. It applies a disclosed budget and
-  tells you what it cut, with a cursor to continue from, so a truncated read can
-  no longer be mistaken for the end of the buffer.
-- Every result tag carries `id="..."` as an attribute. Four of the nine tags only
-  mentioned the id in prose, and a model that learned the convention from the
-  others looked for an attribute that was not there.
-- Exit notifications are observable and say so when they cannot be delivered,
-  instead of failing quietly.
-- The web UI holds one WebSocket connection and no longer polls.
-- Tool descriptions say which tool answers a question, rather than describing
-  the whole surface.
-
-### Fixed
-
-- A command that cannot be executed is refused before the spawn. It used to start,
-  then abort inside the PTY helper, which surfaced as a plugin crash and left the
-  session reporting `running` after the process was gone.
-- `pty_screen` reports the wrap on the row that continues rather than the row that
-  ran out.
-- Terminal size is resolved once at spawn and recorded, instead of being
-  re-derived at each use and ending up reporting a size it is not running at.
-- The V2 plugin survives a single failed registration step instead of losing the
-  whole plugin, and its notifications carry a message id the host accepts.
-- The web server falls back to a free port when the preferred one is taken, and no
-  longer hard-caches the HTML shell.
-- Terminal streaming is gap-free across a snapshot and the delta stream that
-  follows it, and the grid stays fitted to its pane.
-- ghostty-web: reset handlers stay live, resolved black backgrounds render, and a
-  terminal reset no longer loses the selection.
-- Builds stamp their identity into `dist/` rather than the source tree, so a build
-  no longer leaves the working tree dirty.
-
-### Security
-
-- Socket.dev scans every push, not only a local machine, and the local quality gate
-  fails on a finding.
-- A high-severity advisory in a transitive dependency of the OpenCode plugin SDK
-  is resolved.
-- Exit-notification delivery failures are logged rather than swallowed.
-
-[Unreleased]: https://github.com/lenucksi/opencode-pty/compare/v0.7.1...HEAD
-[0.7.1]: https://github.com/lenucksi/opencode-pty/compare/v0.7.0...v0.7.1
-[0.7.0]: https://github.com/lenucksi/opencode-pty/compare/v0.6.0...v0.7.0
-[0.6.0]: https://github.com/lenucksi/opencode-pty/compare/v0.5.1...v0.6.0
-[0.5.1]: https://github.com/lenucksi/opencode-pty/compare/v0.5.0...v0.5.1
-[0.5.0]: https://github.com/lenucksi/opencode-pty/compare/v0.4.0...v0.5.0
