@@ -7,6 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-08
+
+### Security
+
+- **The web API now requires a per-server capability token.** Every route except
+  `GET /health` and the public shell/static assets answers `401` without
+  `Authorization: Bearer <token>`; the comparison hashes both sides with SHA-256 and
+  uses `timingSafeEqual`. A browser pairs through `<origin>/#token=...`, keeps the
+  token in this tab's `sessionStorage` and strips the fragment, and exchanges it for a
+  single-use 30 s ticket before opening a WebSocket, so the long-lived token never
+  enters a URL. A `401` clears the stored token and asks to pair again. The token is
+  minted per server start and published only in the 0600 origin record, which the TUI,
+  `agentterm-admin` and `doctor` read; `doctor` redacts it.
+- **The server binds loopback only unless `PTY_WEB_ALLOW_REMOTE=1` is set.** An opted-in
+  bind logs exactly one warning naming the address and the fact that the token is the
+  only thing in front of it. The daemon's `web_start` RPC applies the same rule, so the
+  socket cannot talk its way into a wider bind.
+- **Requests are checked for where they came from.** `Sec-Fetch-Site: cross-site` or
+  `same-site` is refused, a `Host` that is not a loopback name on our port is refused
+  while bound to loopback (DNS rebinding), a present `Origin` must equal the request's
+  own origin, and a mutating body must be `application/json` (`415` otherwise). Requests
+  without `Origin`/`Sec-Fetch-Site` are non-browser clients and stay allowed. The
+  WebSocket upgrade runs the same guard before `server.upgrade`.
+- **Browser-originated spawns enforce the permission policy themselves,** deny by
+  default, through `getWebPolicyAuthorizer`. A command no rule allows does not run and
+  the refusal names the policy files and `PTY_PERMISSION`. The authorizer is scoped to
+  the web route, so a plugin tool spawn the host already approved is not gated twice.
+- **The daemon socket is `0600` inside `0700` directories** owned by the current uid, and
+  a symlinked socket or socket directory is refused instead of followed. `doctor`
+  reports the socket mode and owner.
+- **The archive is corrected on open** to `0700` directories and `0600` files, and a
+  symlinked session directory is neither listed nor read.
+- `docs/security.md` states the trust boundary, each control with its code path and
+  proving test, and what is **not** protected: a same-UID process, root, the plaintext
+  archive, and a remote bind without TLS, accounts or rate limiting.
+
+### Fixed
+
+- The download menu fetches the transcript with the token and hands the browser a blob;
+  the plain anchor link could never authenticate.
+- A paired tab survives a reload instead of landing on the pairing screen.
+
 ## [1.3.0] - 2026-12-08
 
 ### Added

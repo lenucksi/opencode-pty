@@ -18,14 +18,19 @@ run dev servers, watchers, REPLs and TUIs in the background, send them input, re
 their output on demand, and get notified when they exit. Multiple sessions, real
 terminal emulation, a web UI and a TUI panel.
 
-**Status:** actively maintained on `local/modernized` (1.3.0), published as
+**Status:** actively maintained on `local/modernized` (1.4.0), published as
 `@lenucksi/agentterm`. Fork of
 [shekohex/opencode-pty](https://github.com/shekohex/opencode-pty); features are kept in a
 shape that can be contributed upstream. The plugin id, the daemon socket and the state
 directory keep the name `opencode-pty`: renaming them would orphan the archive and the
 sidebar preferences of every existing install.
 
-**New in 1.3.0:** one daemon per archive with an explicit lifecycle, a web UI the
+**New in 1.4.0:** the web API requires a per-server capability token, binds loopback
+only unless `PTY_WEB_ALLOW_REMOTE=1` is set deliberately, checks Origin, Host and
+Sec-Fetch-Site, enforces the permission policy for browser-originated spawns, and keeps
+the daemon socket at `0600` inside `0700`. See [`docs/security.md`](docs/security.md).
+
+**Since 1.3.0:** one daemon per archive with an explicit lifecycle, a web UI the
 daemon owns so every surface shares one instance, and a single `agentterm` dispatcher
 (`agentterm mcp|admin|admin-mcp|web|install`) with a compiled binary. The daemon is
 embedded in that binary and re-entered with `--daemon`; its lifecycle commands are
@@ -276,7 +281,7 @@ See `docs/configuration.md`.
 
 ## Status, versioning, upgrade
 
-- **Status**: actively maintained on `local/modernized` (1.3.0). Fork of
+- **Status**: actively maintained on `local/modernized` (1.4.0). Fork of
   [shekohex/opencode-pty](https://github.com/shekohex/opencode-pty); features are kept in a
   shape that can be contributed upstream.
 - **Versioning**: SemVer. Breaking changes get a major bump.
