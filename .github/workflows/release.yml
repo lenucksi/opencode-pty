@@ -8,6 +8,10 @@ on:
     branches: [local/modernized]
   workflow_dispatch:
 
+concurrency:
+  group: release-local-modernized
+  cancel-in-progress: false
+
 permissions:
   contents: write
   id-token: write
@@ -45,22 +49,15 @@ jobs:
           set -euo pipefail
           CURRENT_VERSION=$(bun -e 'import pkg from "./package.json"; console.log(pkg.version)')
           echo "current_version=$CURRENT_VERSION" >> "$GITHUB_OUTPUT"
-          if git rev-parse HEAD^ >/dev/null 2>&1; then
-            PREVIOUS_VERSION=$(bun -e "const { execSync } = require('node:child_process'); try { const data = execSync('git show HEAD^:package.json', { stdio: ['ignore', 'pipe', 'ignore'] }); const json = JSON.parse(data.toString()); if (json && typeof json.version === 'string') { process.stdout.write(json.version); } } catch (error) {}")
-            PREVIOUS_VERSION=${PREVIOUS_VERSION//$'\n'/}
-          else
-            PREVIOUS_VERSION=""
-          fi
-          echo "previous_version=$PREVIOUS_VERSION" >> "$GITHUB_OUTPUT"
-          if [ "$CURRENT_VERSION" = "$PREVIOUS_VERSION" ]; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
           git fetch --tags --force
+          # The presence of the version tag is the release state. Comparing HEAD^
+          # would skip the release after a merge or a bot commit that lands after
+          # the version bump, even though that version was never published.
           if git tag -l "v$CURRENT_VERSION" | grep -q "v$CURRENT_VERSION"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "tag_exists=true" >> "$GITHUB_OUTPUT"
           else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
             echo "tag_exists=false" >> "$GITHUB_OUTPUT"
           fi
 
