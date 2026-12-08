@@ -239,6 +239,16 @@ export class ManagedTestServer implements Disposable {
     return new ManagedTestServer(server)
   }
 
+  /** The capability token, for tests that talk HTTP or open a socket themselves. */
+  public get authHeaders(): Record<string, string> {
+    return { authorization: `Bearer ${this.server.authToken}` }
+  }
+
+  /** A one-shot WebSocket URL; the ticket is consumed by the upgrade. */
+  public wsUrl(): string {
+    return `${this.server.getWsUrl()}?ticket=${encodeURIComponent(this.server.mintTicket())}`
+  }
+
   private constructor(server: PTYServer) {
     const client = new OpencodeClient()
     initManager(client)

@@ -86,7 +86,13 @@ describe('the standalone web interface', () => {
         }
         return ''
       })()
-      const origin = await reader
+      // A pairing URL, not a bare address: the fragment is where the token lives.
+      const pairing = await reader
+      const match = /^(http:\/\/[^/]+)\/#token=(.+)$/.exec(pairing)
+      expect(match).not.toBeNull()
+      const origin = match?.[1] ?? ''
+      const token = match?.[2] ?? ''
+      const auth = { authorization: `Bearer ${token}` }
       expect(origin).toMatch(/^http:\/\/\[?::1\]?:?\d+$|^http:\/\/127\.0\.0\.1:\d+$/)
 
       // The daemon behind it: a session a separate client spawns is a session the
@@ -105,7 +111,7 @@ describe('the standalone web interface', () => {
 
       const health = await fetch(`${origin}/health`)
       expect(health.status).toBe(200)
-      const listed = (await (await fetch(`${origin}/api/sessions`)).json()) as
+      const listed = (await (await fetch(`${origin}/api/sessions`, { headers: auth })).json()) as
         { id: string }[] | { sessions?: { id: string }[] }
       const sessions = Array.isArray(listed) ? listed : (listed.sessions ?? [])
       expect(sessions.some((session) => session.id === spawned.id)).toBe(true)
@@ -114,7 +120,12 @@ describe('the standalone web interface', () => {
       // of a running session, not a list of finished ones. The session has to
       // produce output AFTER the socket is open - a stream carries what comes
       // next, not what came before.
-      const socket = new WebSocket(`${origin.replace(/^http/, 'ws')}/ws`)
+      const ticket = (await (
+        await fetch(`${origin}/api/ws-ticket`, { method: 'POST', headers: auth })
+      ).json()) as { ticket: string }
+      const socket = new WebSocket(
+        `${origin.replace(/^http/, 'ws')}/ws?ticket=${encodeURIComponent(ticket.ticket)}`
+      )
       await new Promise((resolve) => socket.addEventListener('open', resolve))
       const looping = await client.spawn({
         command: 'bash',

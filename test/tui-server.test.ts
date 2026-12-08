@@ -120,7 +120,13 @@ describe('isHealthy', () => {
       hostname: '127.0.0.1',
       fetch: (request) =>
         new URL(request.url).pathname === '/health'
-          ? new Response(JSON.stringify({ status: 'healthy', sessions: {} }))
+          ? new Response(
+              JSON.stringify({
+                status: 'healthy',
+                service: 'agentterm',
+                timestamp: new Date().toISOString(),
+              })
+            )
           : new Response('nope'),
     })
     try {

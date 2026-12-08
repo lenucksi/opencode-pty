@@ -164,12 +164,15 @@ describe('package pack integration', () => {
     const port = await waitWithRetry()
     expect(port).not.toBe(0)
     baseURL = `http://[::1]:${port}`
+    const tokenFile = join('/tmp', 'test-server-token-0.txt')
+    const token = (await Bun.file(tokenFile).text()).trim()
+    const auth = { authorization: `Bearer ${token}` }
 
     // Wait for server to be ready
     let retries = 20 // 10 seconds
     while (retries > 0) {
       try {
-        const response = await fetch(`${baseURL}/api/sessions`)
+        const response = await fetch(`${baseURL}/api/sessions`, { headers: auth })
         if (response.ok) break
       } catch (error) {
         if (!(error instanceof DOMException) || error.name !== 'AbortError') {

@@ -6,6 +6,7 @@ import {
   outputFilterMode,
   setOutputFilterMode,
 } from '../src/plugin/pty/filter-mode.ts'
+import { setAuthToken } from '../src/web/shared/auth-token.ts'
 import { createApiClient } from '../src/web/shared/api-client.ts'
 import { routes } from '../src/web/shared/routes.ts'
 import { ManagedTestServer } from './utils.ts'
@@ -33,21 +34,30 @@ afterAll(() => {
   disposableStack.dispose()
 })
 
-beforeEach(() => setOutputFilterMode(DEFAULT_OUTPUT_FILTER_MODE))
-afterEach(() => setOutputFilterMode(DEFAULT_OUTPUT_FILTER_MODE))
+beforeEach(() => {
+  setAuthToken(managedTestServer.server.authToken)
+  setOutputFilterMode(DEFAULT_OUTPUT_FILTER_MODE)
+})
+afterEach(() => {
+  setAuthToken(null)
+  setOutputFilterMode(DEFAULT_OUTPUT_FILTER_MODE)
+})
 
 function url(path: string): string {
   return new URL(path, managedTestServer.server.server.url).toString()
 }
 
 function get() {
-  return fetch(url(routes.outputFiltering.path), { method: 'GET' })
+  return fetch(url(routes.outputFiltering.path), {
+    method: 'GET',
+    headers: managedTestServer.authHeaders,
+  })
 }
 
 function put(mode: unknown) {
   return fetch(url(routes.outputFiltering.path), {
     method: 'PUT',
-    headers: { 'content-type': 'application/json' },
+    headers: { ...managedTestServer.authHeaders, 'content-type': 'application/json' },
     body: JSON.stringify({ mode }),
   })
 }
@@ -100,7 +110,7 @@ describe('PUT /api/output-filtering', () => {
   it('rejects a body without a mode', async () => {
     const response = await fetch(url(routes.outputFiltering.path), {
       method: 'PUT',
-      headers: { 'content-type': 'application/json' },
+      headers: { ...managedTestServer.authHeaders, 'content-type': 'application/json' },
       body: JSON.stringify({}),
     })
 
@@ -110,7 +120,7 @@ describe('PUT /api/output-filtering', () => {
   it('answers 400 rather than 500 for a body that is not JSON', async () => {
     const response = await fetch(url(routes.outputFiltering.path), {
       method: 'PUT',
-      headers: { 'content-type': 'application/json' },
+      headers: { ...managedTestServer.authHeaders, 'content-type': 'application/json' },
       body: 'not json',
     })
 

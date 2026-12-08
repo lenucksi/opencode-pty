@@ -176,9 +176,10 @@ interface is a binary of its own:
 bunx -p @lenucksi/agentterm agentterm-web
 ```
 
-It serves the same UI against the daemon and prints the address once. **No
-permission authorizer is installed on that path either** - the interface is a
-human's own surface, and it binds to the loopback address by default.
+It serves the same UI against the daemon and prints the address once. The web route
+installs its own authorizer (`getWebPolicyAuthorizer`), deny-by-default, and the API
+requires the per-server capability token; the interface binds to the loopback
+address by default. See [`security.md`](security.md).
 
 ## What is not here
 

@@ -2,6 +2,7 @@ import open from 'open'
 import { PtyClient } from '../client/pty-client.ts'
 import { getPtyManager, restartDaemon } from '../plugin/pty/manager.ts'
 import type { Notice } from '../shared/notice.ts'
+import { pairingUrlFor } from '../shared/runtime.ts'
 import { PTYServer, type ServerOptions } from '../web/server/server.ts'
 import { notifyUser } from './rpc.ts'
 import type { CommandDraft, OpencodePtyOptions } from './types.ts'
@@ -16,6 +17,11 @@ export interface WebSurface {
   readonly port?: number
   readonly hostname?: string
   getWsUrl(): string
+  /**
+   * A single-use WebSocket ticket, when this process owns the server. The
+   * daemon-owned surface cannot mint one in another process and says so.
+   */
+  mintTicket(): string | null
   publishNotice(notice: Notice): void
   dispose(): void
 }
@@ -37,6 +43,7 @@ export async function getOrCreateServer(
       port: Number.parseInt(parsed.port, 10) || undefined,
       hostname: parsed.hostname,
       getWsUrl: () => `${origin.replace(/^http/, 'ws')}/ws`,
+      mintTicket: () => null,
       publishNotice: (notice) => {
         void manager.webPublishNotice(notice)
       },
@@ -50,6 +57,7 @@ export async function getOrCreateServer(
     port: local.server.port,
     hostname: local.server.hostname,
     getWsUrl: () => local.getWsUrl(),
+    mintTicket: () => local.mintTicket(),
     publishNotice: (notice) => local.publishNotice(notice),
     dispose: () => local[Symbol.dispose](),
   }
@@ -70,7 +78,9 @@ export function stopActiveServer(): void {
 export async function handleOpenClientCommand(options?: ServerOptions): Promise<string> {
   const server = await getOrCreateServer(options)
   const url = server.origin
-  open(url)
+  // Open the pairing URL (token in the fragment) but never repeat it in the
+  // message: the message is agent-visible output, and the token is full control.
+  open(pairingUrlFor(url) ?? url)
   const message = `PTY Sessions Web Interface opened at: ${url}`
   notifyUser(message, 'success')
   return message

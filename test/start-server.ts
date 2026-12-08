@@ -20,6 +20,9 @@ if (process.env.NODE_ENV === 'test') {
   if (!server.server.port) {
     throw new Error('Unix sockets not supported. File an issue if you need this feature.')
   }
+  // The token a harness needs to authenticate; the app gets it from a pairing URL.
+  // Written before the port, because the reader treats the port as "ready".
+  await Bun.write(`/tmp/test-server-token-${workerIndex}.txt`, server.authToken)
   await Bun.write(`/tmp/test-server-port-${workerIndex}.txt`, server.server.port.toString())
 }
 

@@ -708,11 +708,16 @@ html[data-theme='light'] .origin-icon[data-harness='opencode'] {
 }
 .download-menu-item {
   padding: 8px 10px;
+  border: 0;
   border-radius: 4px;
+  background: none;
   color: var(--fg);
   text-decoration: none;
+  font-family: inherit;
   font-size: 13px;
+  text-align: left;
   white-space: nowrap;
+  cursor: pointer;
 }
 .download-menu-item:hover {
   background: var(--bg-hover);

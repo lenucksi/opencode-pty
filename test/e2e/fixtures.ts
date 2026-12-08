@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from 'node:child_process'
 import { test as base, type Locator, type Page, type WorkerInfo } from '@playwright/test'
 
 import { createApiClient } from '../../src/web/shared/api-client.ts'
+import { setAuthToken } from '../../src/web/shared/auth-token.ts'
 import { ManagedTestClient } from '../utils'
 
 async function waitForServer(url: string, timeoutMs = 15000): Promise<void> {
@@ -24,7 +25,7 @@ export type TestFixtures = {
   wsClient: ManagedTestClient
 }
 type WorkerFixtures = {
-  server: { baseURL: string; port: number }
+  server: { baseURL: string; port: number; token: string }
 }
 
 export const test = base.extend<TestFixtures, WorkerFixtures>({
@@ -59,6 +60,9 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
           // And the daemon's namespace with it: a test that rolls the daemon must
           // not roll the one the developer is using.
           XDG_RUNTIME_DIR: `/tmp/opencode-pty-e2e/run-${workerIndex}`,
+          // The web route denies a spawn nobody allowed. This harness is the user
+          // that allows what its own tests spawn, and it says so once, here.
+          PTY_PERMISSION: '[{"action":"shell","resource":"*","effect":"allow"}]',
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       })
@@ -108,6 +112,9 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 
         await waitForServer(baseURL, 15000)
 
+        const token = (await Bun.file(`/tmp/test-server-token-${workerIndex}.txt`).text()).trim()
+        setAuthToken(token)
+
         // Clear any leftover sessions from previous test runs
         try {
           const apiClient = createApiClient(baseURL)
@@ -117,7 +124,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
           console.log(`[Worker ${workerIndex}] Could not clear sessions during startup: ${error}`)
         }
 
-        await fixtureUse({ baseURL, port })
+        await fixtureUse({ baseURL, port, token })
       } catch (error) {
         console.error(`[Worker ${workerIndex}] Failed to start server: ${error}`)
         throw error
@@ -159,20 +166,29 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   ],
 
   api: async ({ server }, fixtureUse) => {
+    setAuthToken(server.token)
     const api = createApiClient(server.baseURL)
     await fixtureUse(api)
   },
 
   // WebSocket client fixture for event-driven testing
   wsClient: async ({ server }, fixtureUse) => {
-    const wsUrl = `${server.baseURL.replace(/^http/, 'ws')}/ws`
+    const ticket = (await (
+      await fetch(`${server.baseURL}/api/ws-ticket`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${server.token}` },
+      })
+    ).json()) as { ticket: string }
+    const wsUrl = `${server.baseURL.replace(/^http/, 'ws')}/ws?ticket=${encodeURIComponent(ticket.ticket)}`
     await using client = await ManagedTestClient.create(wsUrl)
     await fixtureUse(client)
   },
 
   // Extend page fixture to automatically navigate to server URL and wait for readiness
   page: async ({ page, server }, fixtureUse) => {
-    await page.goto(server.baseURL)
+    // Pair the page the way a browser does: the token in the fragment, which the
+    // app strips and keeps in memory.
+    await page.goto(`${server.baseURL}/#token=${server.token}`)
     await page.waitForLoadState('networkidle')
     await fixtureUse(page)
   },

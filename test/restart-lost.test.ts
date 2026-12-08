@@ -18,12 +18,16 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { PtyClient } from '../src/client/pty-client.ts'
 
 const stamp = Date.now()
-const socketPath = `/tmp/opencode-pty-restart-${stamp}.sock`
-const stateDir = `/tmp/opencode-pty-restart-state-${stamp}`
+// The daemon refuses a socket in a directory any other account owns; /tmp itself is
+// such a directory, so the socket gets its own 0700 case directory.
+const caseDir = `/tmp/opencode-pty-restart-${stamp}`
+const socketPath = `${caseDir}/ptyd.sock`
+const stateDir = `${caseDir}/state`
 let daemonProc: ReturnType<typeof Bun.spawn>
 
 describe('a second client must not mark live sessions lost', () => {
   beforeAll(async () => {
+    mkdirSync(caseDir, { recursive: true })
     mkdirSync(stateDir, { recursive: true })
     daemonProc = Bun.spawn(
       ['bun', 'run', 'src/daemon/index.ts', '--socket', socketPath, '--state-dir', stateDir],
@@ -49,10 +53,7 @@ describe('a second client must not mark live sessions lost', () => {
     } catch {}
     await Bun.sleep(200)
     try {
-      rmSync(socketPath)
-    } catch {}
-    try {
-      rmSync(stateDir, { recursive: true, force: true })
+      rmSync(caseDir, { recursive: true, force: true })
     } catch {}
   })
 

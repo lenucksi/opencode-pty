@@ -37,17 +37,22 @@ they ask otherwise.
 
 This is early software, provided as-is and without warranty. It is a local tool:
 
-- the web API has no authentication and no Origin/Host check;
-- the daemon socket is protected by its parent directory, not by a second
-  credential;
+- the web API requires a per-server capability token (from the 0600 origin record,
+  or the pairing URL); Origin and Host are checked. The token does not stop a
+  same-UID process or root;
+- the daemon socket is `0600` inside a `0700` directory, not behind a second
+  credential; a symlinked socket path is refused;
 - the session archive is plaintext and can contain credentials printed by a
   process;
 - same-UID processes and root are outside the trust boundary;
 - remote OpenCode/TUI access is not supported.
 
+The full trust boundary, each control with its code path and tests, and the
+explicit not-protected list are in [`docs/security.md`](docs/security.md).
+
 **In scope:** Origin/CSRF/DNS-rebinding attacks against the web API, socket
 permission problems, permission-policy bypasses, command injection in the
-plugin/MCP/web routes, authentication bypass once authentication exists,
+plugin/MCP/web routes, capability-token bypass, ticket replay,
 privilege escalation beyond the documented boundary, and vulnerabilities in
 dependencies that affect shipped code.
 

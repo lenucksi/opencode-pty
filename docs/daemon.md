@@ -132,11 +132,11 @@ in; it does not move the daemon socket in this release (the socket path is
 derived from `XDG_RUNTIME_DIR` alone). To talk to a daemon on another socket,
 pass `--socket PATH` to `agentterm-admin`.
 
-The socket sits in a directory created `0700`. The socket file's own mode is
-whatever the umask gives it; it is not chmod'ed to `0600` in this release — that
-hardening step is a later milestone. Until then the protection is directory
-permissions plus the fact that the web API has no authentication: keep it
-local.
+The socket sits in a directory created or corrected to `0700`, owned by this user,
+and the socket file itself is chmod'ed to `0600` (`ensurePrivateDirectory`,
+`lockDownSocket`). A symlinked socket or socket directory is refused rather than
+followed. `agentterm-admin doctor` reports the socket's mode and owner and redacts
+the token. See [`security.md`](security.md).
 
 ## State directory
 
@@ -201,5 +201,6 @@ agentterm-admin daemon stop
 - Web UI and TUI panel work in daemon mode but use the daemon's session list
 - Exit notifications require the daemon to have a notifier configured (automatic in daemon mode)
 - Sessions are not shared across reboots (in-memory daemon state is lost)
-- The web API has no authentication. This release is local-only: keep the UI on
-  loopback and do not share its URL.
+- The web API requires the per-server capability token (0600 origin record, or
+  the pairing URL). It does not stop a same-UID process or root. Keep the UI on
+  loopback and do not share the pairing URL.

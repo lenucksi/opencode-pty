@@ -57,6 +57,16 @@ export interface OriginRecord {
    * Older records omit it; readers must tolerate that.
    */
   generation?: string
+  /**
+   * The capability token for the web API. A record without one belongs to a
+   * legacy (pre-1.4.0) server, which is unauthenticated - readers must tolerate
+   * that and send no Authorization header.
+   *
+   * The file is 0600, so this protects the API from other users and foreign
+   * origins. It does not protect it from a process running as the same user, or
+   * from root: those can read the record.
+   */
+  token?: string
 }
 
 /** A stable, filename-safe key for a project path. */
@@ -89,6 +99,7 @@ export function writeOrigin(input: {
   hostname: string
   port: number
   generation?: unknown
+  token?: unknown
 }): string | null {
   try {
     // Accept only strings: the host's `worktree` is a domain object on the V2
@@ -107,6 +118,7 @@ export function writeOrigin(input: {
       ...(worktree ? { worktree } : {}),
       startedAt: Date.now(),
       ...(typeof input.generation === 'string' ? { generation: input.generation } : {}),
+      ...(typeof input.token === 'string' ? { token: input.token } : {}),
     }
     mkdirSync(runtimeDir(), { recursive: true, mode: 0o700 })
     // Temp + rename: a reader either sees the whole record or does not see it.
@@ -205,4 +217,53 @@ export function candidateOrigins(record: { hostname: string; port: number }): st
     ? ['[::1]', '127.0.0.1']
     : [record.hostname.includes(':') ? `[${record.hostname}]` : record.hostname]
   return hosts.map((host) => `http://${host}:${record.port}`)
+}
+
+/**
+ * The token a published origin was started with, if any.
+ *
+ * Matching is by the authority a client would connect to (the record's own
+ * candidates), with a unique-port fallback for a wildcard bind whose
+ * `server.url.origin` names an address the reader cannot use. A tokenless
+ * record is a legacy server: it gets no header, and the caller's request either
+ * works (old server) or is refused (new server, wrong record).
+ */
+export function tokenForOrigin(origin: string): string | undefined {
+  let target: URL
+  try {
+    target = new URL(origin)
+  } catch {
+    return undefined
+  }
+  const records = readOrigins().filter((record) => typeof record.token === 'string')
+  for (const record of records) {
+    const matches = candidateOrigins(record).some((candidate) => {
+      try {
+        return new URL(candidate).host === target.host
+      } catch {
+        return false
+      }
+    })
+    if (matches) return record.token
+  }
+  const byPort = records.filter((record) => record.port === Number(target.port))
+  return byPort.length === 1 ? byPort[0]?.token : undefined
+}
+
+/** Authorization headers for a URL served by a published instance, if known. */
+export function authHeadersFor(url: string): Record<string, string> {
+  const token = tokenForOrigin(url)
+  return token === undefined ? {} : { authorization: `Bearer ${token}` }
+}
+
+/**
+ * The URL a browser opens to pair: the token travels in the fragment.
+ *
+ * A fragment is never sent in an HTTP request, so the token does not reach a
+ * proxy or server log; the page reads it, keeps it in memory and strips it from
+ * the address bar. Null when the record has no token (a legacy server).
+ */
+export function pairingUrlFor(origin: string): string | null {
+  const token = tokenForOrigin(origin)
+  return token === undefined ? null : `${origin}/#token=${token}`
 }

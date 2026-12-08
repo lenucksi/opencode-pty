@@ -1,9 +1,10 @@
 import type { BunRequest } from 'bun'
 import { WEB_API_PARENT_SESSION_ID } from '../../../plugin/constants.ts'
 import { getPtyManager } from '../../../plugin/pty/manager.ts'
-import { checkCommandPermission, checkWorkdirPermission } from '../../../plugin/pty/permissions.ts'
 import { logFileName, normalizeLogText, parseLogFormat } from '../../shared/log-format.ts'
 import type { routes } from '../../shared/routes.ts'
+import { requireJsonContentType } from '../request-guard.ts'
+import { getWebPolicyAuthorizer } from '../web-policy.ts'
 import { ErrorResponse, JsonResponse } from './responses.ts'
 
 export async function getSessions() {
@@ -12,6 +13,9 @@ export async function getSessions() {
 }
 
 export async function createSession(req: Request) {
+  const wrongType = requireJsonContentType(req)
+  if (wrongType !== null) return wrongType
+
   let body: {
     command: string
     args?: string[]
@@ -33,9 +37,12 @@ export async function createSession(req: Request) {
 
   try {
     const args = body.args || []
-    await checkCommandPermission(body.command, args)
+    // The web route's own gate: deny-by-default, so a command nobody allowed is
+    // refused here rather than started because no host was there to ask.
+    const policy = getWebPolicyAuthorizer()
+    await policy.checkCommand(body.command, args)
     if (body.workdir) {
-      await checkWorkdirPermission(body.workdir)
+      await policy.checkWorkdir(body.workdir)
     }
 
     const session = await getPtyManager().spawn({
@@ -93,6 +100,9 @@ async function readIds(req: Request): Promise<string[] | null> {
 export async function bulkRemoveSessions(
   req: BunRequest<typeof routes.sessions.bulk.path>
 ): Promise<Response> {
+  const wrongType = requireJsonContentType(req)
+  if (wrongType !== null) return wrongType
+
   const ids = await readIds(req)
   if (ids === null) {
     return new ErrorResponse('Expected a body with an array of session ids', 400)
@@ -107,6 +117,9 @@ export async function bulkRemoveSessions(
 export async function restoreSessions(
   req: BunRequest<typeof routes.sessions.restore.path>
 ): Promise<Response> {
+  const wrongType = requireJsonContentType(req)
+  if (wrongType !== null) return wrongType
+
   const ids = await readIds(req)
   if (ids === null) {
     return new ErrorResponse('Expected a body with an array of session ids', 400)
@@ -128,6 +141,9 @@ export async function getSession(req: BunRequest<typeof routes.session.path>) {
 export async function sendInput(
   req: BunRequest<typeof routes.session.input.path>
 ): Promise<Response> {
+  const wrongType = requireJsonContentType(req)
+  if (wrongType !== null) return wrongType
+
   try {
     const body = (await req.json()) as { data: string }
     if (!body.data || typeof body.data !== 'string') {

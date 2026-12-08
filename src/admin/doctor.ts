@@ -11,11 +11,12 @@
  * or a daemon socket nobody can reach any more.
  */
 
-import { existsSync, readdirSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 
 import {
   defaultSocketPath,
+  formatPermissionBits,
   isProcessAlive,
   readPid,
   socketAnswers,
@@ -27,6 +28,7 @@ import {
   readOrigins,
   runtimeDir,
 } from '../shared/runtime.ts'
+import { isPtyHealth } from '../shared/health.ts'
 import { routes } from '../web/shared/routes.ts'
 
 /** A path as the writer of an origin record would have stored it. */
@@ -43,8 +45,8 @@ export interface OriginHealth {
   status: 'healthy'
   generation?: string
   pid?: number
-  sessions: { total: number; active: number }
-  websocket: { connections: number }
+  sessions?: { total: number; active: number }
+  websocket?: { connections: number }
 }
 
 export interface OriginStatus {
@@ -70,6 +72,12 @@ export interface DaemonStatus {
   socketExists: boolean
   /** A connection to the socket actually succeeded - a file alone proves nothing. */
   answering: boolean
+  /** Permission bits of the socket, e.g. `0o600`; null when it does not exist. */
+  socketMode: number | null
+  /** Owning uid of the socket, or null when it does not exist. */
+  socketOwner: number | null
+  /** The socket path is a symlink, which the daemon must never serve through. */
+  socketSymlink: boolean
   pid: number | null
   pidAlive: boolean
 }
@@ -78,6 +86,9 @@ export interface SocketStatus {
   path: string
   exists: boolean
   answering: boolean
+  mode: number | null
+  owner: number | null
+  symlink: boolean
   pid: number | null
   pidAlive: boolean
 }
@@ -115,6 +126,7 @@ export interface DoctorReport {
 export async function probeOrigin(record: {
   hostname: string
   port: number
+  token?: string
 }): Promise<{ address: string; health: OriginHealth } | null> {
   for (const address of candidateOrigins(record)) {
     try {
@@ -122,24 +134,9 @@ export async function probeOrigin(record: {
         signal: AbortSignal.timeout(500),
       })
       if (!response.ok) continue
-      const body = (await response.json()) as Record<string, unknown>
-      if (
-        body.status !== 'healthy' ||
-        body.sessions === undefined ||
-        body.websocket === undefined
-      ) {
-        continue
-      }
-      return {
-        address,
-        health: {
-          status: 'healthy',
-          ...(typeof body.generation === 'string' ? { generation: body.generation } : {}),
-          ...(typeof body.pid === 'number' ? { pid: body.pid } : {}),
-          sessions: body.sessions as OriginHealth['sessions'],
-          websocket: body.websocket as OriginHealth['websocket'],
-        },
-      }
+      const body = (await response.json()) as unknown
+      if (!isPtyHealth(body)) continue
+      return { address, health: await enrichHealth(address, body, record.token) }
     } catch {
       // Refused, timeout or non-JSON: try the next address for a wildcard bind.
     }
@@ -147,14 +144,76 @@ export async function probeOrigin(record: {
   return null
 }
 
+/**
+ * What doctor can learn about a live server, without ever printing its token.
+ *
+ * Health is minimal now, so pid, uptime and session counts live on the
+ * authenticated `/api/server`. The token is read from the record - this is the
+ * same-user admin surface, and 0600 is what keeps it from other users - and sent
+ * as a Bearer header. An old server's rich health is still read when present, so
+ * a record published before 1.4.0 keeps reporting what it did.
+ */
+async function enrichHealth(
+  address: string,
+  healthBody: unknown,
+  token: string | undefined
+): Promise<OriginHealth> {
+  const health: OriginHealth = { status: 'healthy' }
+  const legacy = healthBody as Record<string, unknown>
+  if (typeof legacy.generation === 'string') health.generation = legacy.generation
+  if (typeof legacy.pid === 'number') health.pid = legacy.pid
+  if (legacy.sessions !== undefined) health.sessions = legacy.sessions as OriginHealth['sessions']
+  if (legacy.websocket !== undefined) {
+    health.websocket = legacy.websocket as OriginHealth['websocket']
+  }
+  if (typeof token !== 'string' || token.length === 0) return health
+  try {
+    const response = await fetch(`${address}${routes.server.path}`, {
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(500),
+    })
+    if (!response.ok) return health
+    const info = (await response.json()) as Record<string, unknown>
+    if (typeof info.generation === 'string') health.generation = info.generation
+    if (typeof info.pid === 'number') health.pid = info.pid
+    const sessions = info.sessions as { total?: unknown; running?: unknown } | undefined
+    if (sessions !== undefined && typeof sessions.total === 'number') {
+      health.sessions = {
+        total: sessions.total,
+        active: typeof sessions.running === 'number' ? sessions.running : 0,
+      }
+    }
+    const websocket = info.websocket as { connections?: unknown } | undefined
+    if (websocket !== undefined && typeof websocket.connections === 'number') {
+      health.websocket = { connections: websocket.connections }
+    }
+  } catch {
+    // The health probe already proved it answers; enrichment is optional.
+  }
+  return health
+}
+
+/**
+ * The record as doctor may report it: the token is a credential, and doctor's
+ * output is printed, pasted into issues and returned as JSON. Its presence in
+ * the file is what lets the TUI and doctor authenticate; its absence from the
+ * report is what keeps it out of logs.
+ */
+function redactRecord(record: OriginRecord): OriginRecord {
+  const copy = { ...record }
+  delete copy.token
+  return copy
+}
+
 /** Inspect every published origin, checking liveness rather than trusting the file. */
 export async function inspectOrigins(directory?: string): Promise<OriginStatus[]> {
   const ownPath = canonical(directory)
   const statuses = await Promise.all(
-    readOrigins().map(async (record): Promise<OriginStatus> => {
+    readOrigins().map(async (source): Promise<OriginStatus> => {
+      const record = redactRecord(source)
       const project = record.directory ?? record.worktree ?? null
       const key = project === null ? null : projectKey(project)
-      const probed = await probeOrigin(record)
+      const probed = await probeOrigin(source)
       return {
         record,
         key,
@@ -192,6 +251,29 @@ export function socketCandidates(socketPath: string): string[] {
   return [...paths].sort()
 }
 
+/**
+ * The permission bits and owner of a socket file, without following a symlink.
+ *
+ * lstat, not stat: a symlinked socket is a redirect to somebody else's socket, and
+ * following it would report the target's mode as if it were this path's.
+ */
+function socketFileInfo(path: string): {
+  mode: number | null
+  owner: number | null
+  symlink: boolean
+} {
+  try {
+    const info = lstatSync(path)
+    return {
+      mode: info.mode & 0o777,
+      owner: info.uid,
+      symlink: info.isSymbolicLink(),
+    }
+  } catch {
+    return { mode: null, owner: null, symlink: false }
+  }
+}
+
 /** Probe every candidate socket, without ever starting a daemon. */
 export async function inspectSockets(socketPath: string): Promise<SocketStatus[]> {
   return Promise.all(
@@ -201,10 +283,14 @@ export async function inspectSockets(socketPath: string): Promise<SocketStatus[]
       const stem = basename(path).replace(/\.sock$/, '')
       const pid =
         readPid(join(dirname(path), `${stem}.pid`)) ?? readPid(join(dirname(path), 'ptyd.pid'))
+      const { mode, owner, symlink } = socketFileInfo(path)
       return {
         path,
         exists,
         answering,
+        mode,
+        owner,
+        symlink,
         pid,
         pidAlive: pid !== null && isProcessAlive(pid),
       }
@@ -250,10 +336,14 @@ export async function diagnose(
     inspectSockets(socketPath),
   ])
   const found = sockets.find((socket) => socket.path === socketPath)
+  const daemonInfo = socketFileInfo(socketPath)
   const daemon: DaemonStatus = {
     socketPath,
     socketExists: found?.exists ?? existsSync(socketPath),
     answering: found?.answering ?? false,
+    socketMode: found?.mode ?? daemonInfo.mode,
+    socketOwner: found?.owner ?? daemonInfo.owner,
+    socketSymlink: found?.symlink ?? daemonInfo.symlink,
     pid: found?.pid ?? null,
     pidAlive: found?.pidAlive ?? false,
   }
@@ -273,6 +363,20 @@ export async function diagnose(
   }
 
   const findings: string[] = []
+  const uid = typeof process.getuid === 'function' ? process.getuid() : null
+  if (daemon.socketMode !== null && daemon.socketMode !== 0o600) {
+    findings.push(
+      `daemon socket ${socketPath} has mode ${formatPermissionBits(daemon.socketMode)}, expected 600`
+    )
+  }
+  if (daemon.socketOwner !== null && uid !== null && daemon.socketOwner !== uid) {
+    findings.push(
+      `daemon socket ${socketPath} is owned by uid ${daemon.socketOwner}, expected ${uid}`
+    )
+  }
+  if (daemon.socketSymlink) {
+    findings.push(`daemon socket ${socketPath} is a symbolic link`)
+  }
   if (!daemon.answering) {
     findings.push(
       daemon.socketExists

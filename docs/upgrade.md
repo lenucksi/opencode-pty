@@ -1,5 +1,36 @@
 # Upgrading
 
+## 1.3.0 → 1.4.0
+
+### The web API now requires a capability token
+
+The server mints a token per start and stores it in the 0600 origin record. Every
+route except `GET /health` and the static shell/assets needs
+`Authorization: Bearer <token>`. A browser must be opened through the pairing
+URL:
+
+```
+http://127.0.0.1:<port>/#token=pty_...
+```
+
+`agentterm web` prints that pairing URL instead of a bare address, and
+`/pty-open-background-spy` opens it. The token is kept in this tab's
+`sessionStorage` (never a cookie or long-lived storage), so a reload keeps
+working and a new tab starts unpaired. A `401` clears it and asks to pair again.
+
+WebSocket clients exchange the token for a single-use ticket at
+`POST /api/ws-ticket` and put only the ticket in the socket URL. A client that
+talks HTTP directly reads the token from the origin record (or the pairing URL).
+
+The token protects against other local users, other hosts and foreign web
+origins. It does **not** protect against a process running as the same user
+(which can read the origin record) or root.
+
+### Health is liveness only
+
+`GET /health` now answers `{status, service, timestamp}`. Pid, uptime and
+session/socket counts moved to the authenticated `GET /api/server`.
+
 ## 1.2.1 → 1.3.0
 
 ### The `agentterm` command replaces the separate bin scripts
@@ -10,7 +41,7 @@
 agentterm mcp          # the PTY tools over MCP (stdio)
 agentterm admin ...    # session and daemon management
 agentterm admin-mcp    # the admin operations over MCP
-agentterm web          # print the web UI address
+agentterm web          # print the pairing URL for the web UI
 agentterm install      # print harness configuration snippets
 ```
 

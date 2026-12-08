@@ -398,7 +398,9 @@ describe('tail', () => {
 
 describe('isPtyHealth', () => {
   it('accepts the payload a PTY server serves', () => {
-    expect(isPtyHealth({ status: 'healthy', sessions: { total: 2 } })).toBe(true)
+    expect(
+      isPtyHealth({ status: 'healthy', service: 'agentterm', timestamp: '2026-01-01T00:00:00Z' })
+    ).toBe(true)
   })
 
   // The reason this check exists at all: CUPS owns [::1]:631 on some machines and

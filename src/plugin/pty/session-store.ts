@@ -1,7 +1,10 @@
 import {
   appendFileSync,
+  chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   statSync,
@@ -120,6 +123,52 @@ function loadOrGenerateGeneration(root: string, now: number): string {
   return gen
 }
 
+/** Whether `path` is a real directory of the archive, not a symlink to one. */
+function isArchiveDirectory(path: string): boolean {
+  try {
+    return lstatSync(path).isDirectory() // a symlink is not a directory here
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Tighten one archive path to `0700` (directory) or `0600` (file), in place and
+ * recursively, then leave it alone on the next run.
+ *
+ * Archives written by an older version can carry `0755`/`0644`, which every local
+ * account can read. The output is plaintext - there is no encryption at rest - and
+ * a process's terminal routinely prints credentials, tokens and env dumps, so the
+ * modes are corrected on open rather than only requested at creation.
+ *
+ * `lstat` semantics throughout: a symlink is skipped rather than followed, so a
+ * planted link cannot make the archive chmod (or later serve) a path outside it.
+ * A mode we cannot change is reported, never swallowed - a silent `0755` is the
+ * one outcome this must not produce.
+ */
+function tightenArchiveTree(path: string): void {
+  const entry = lstatSync(path) // throws for a vanished entry, callers guard
+  if (!entry.isDirectory() && !entry.isFile()) return // fifos, sockets, symlinks
+
+  const mode = entry.isDirectory() ? 0o700 : 0o600
+  if ((entry.mode & 0o7777) !== mode) {
+    try {
+      chmodSync(path, mode)
+    } catch (error) {
+      logPtyEvent('warn', `could not restrict archive permissions on ${path}`, error)
+    }
+  }
+
+  if (!entry.isDirectory()) return
+  for (const name of readdirSync(path)) {
+    try {
+      tightenArchiveTree(join(path, name))
+    } catch (error) {
+      logPtyEvent('warn', `could not restrict archive permissions on ${path}/${name}`, error)
+    }
+  }
+}
+
 /**
  * Archived PTY sessions on disk.
  *
@@ -127,7 +176,9 @@ function loadOrGenerateGeneration(root: string, now: number): string {
  * crashed or restarted plugin still has the tail, and `meta.json` is written
  * atomically so a half-written file can never be read back. Everything lives
  * under the per-user state directory with `0700`/`0600` permissions: terminal
- * output regularly contains secrets.
+ * output regularly contains secrets. The archive is plaintext and credential
+ * bearing by nature - `tightenArchiveTree` is what keeps older, wider archives
+ * from staying readable.
  */
 // aislop-ignore-file complexity/file-too-large -- one archive lifecycle: directories, index,
 // flush buffer, retention. The reader and the trash are already out; what is left cannot be
@@ -164,6 +215,14 @@ export class SessionStore {
 
     try {
       mkdirSync(this.root, { recursive: true, mode: 0o700 })
+      // Correct a pre-existing archive before anything is read out of it: an
+      // older version's 0755/0644 is corrected here, not merely requested for
+      // new files.
+      try {
+        tightenArchiveTree(this.root)
+      } catch (error) {
+        logPtyEvent('warn', `could not restrict archive permissions under ${this.root}`, error)
+      }
       this.loadIndex()
       // Before prune, and before anything can fill it. A trash entry that
       // outlives the process it was created in is a directory nobody will ever
@@ -356,7 +415,8 @@ export class SessionStore {
    * parallel copy that could drift.
    */
   read(id: string, offset = 0, limit?: number, budget?: number): BoundedReadResult | null {
-    return readArchive(this.sessionDir(id), id, offset, limit, budget)
+    const dir = this.archiveDir(id)
+    return dir === null ? null : readArchive(dir, id, offset, limit, budget)
   }
 
   search(
@@ -366,11 +426,13 @@ export class SessionStore {
     limit?: number,
     budget?: number
   ): BoundedSearchResult | null {
-    return searchArchive(this.sessionDir(id), id, pattern, offset, limit, budget)
+    const dir = this.archiveDir(id)
+    return dir === null ? null : searchArchive(dir, id, pattern, offset, limit, budget)
   }
 
   readRaw(id: string): string | null {
-    return readArchiveRaw(this.sessionDir(id), id)
+    const dir = this.archiveDir(id)
+    return dir === null ? null : readArchiveRaw(dir, id)
   }
 
   // ------------------------------------------------------------------ cleanup
@@ -519,6 +581,12 @@ export class SessionStore {
     return join(this.root, id)
   }
 
+  /** The session's directory, or null when it is not a real directory of ours. */
+  private archiveDir(id: string): string | null {
+    const dir = this.sessionDir(id)
+    return isArchiveDirectory(dir) ? dir : null
+  }
+
   private ensureFlushTimer(): void {
     if (this.timer !== null) return
     this.timer = setInterval(() => {
@@ -595,8 +663,10 @@ export class SessionStore {
       const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'))
       // An entry whose directory is gone cannot be inspected, restored or pruned;
       // it only inflates every listing. Drop it at the boundary that reads the file.
+      // `lstatSync`, not `existsSync`: a session directory replaced by a symlink
+      // would otherwise be listed and its target served as if it were the log.
       this.index = (Array.isArray(parsed) ? (parsed as PersistedSession[]) : []).filter(
-        (entry) => typeof entry?.id === 'string' && existsSync(join(this.root, entry.id))
+        (entry) => typeof entry?.id === 'string' && isArchiveDirectory(join(this.root, entry.id))
       )
     } catch (error) {
       logPtyEvent('warn', 'archived session index is unreadable, starting fresh', error)

@@ -3,13 +3,14 @@ import type { BunRequest } from 'bun'
 import { manager } from '../src/plugin/pty/manager.ts'
 import * as managerModule from '../src/plugin/pty/manager.ts'
 import { setParentSessionTitleResolver } from '../src/plugin/pty/parent-session-title.ts'
-import { setPermissionAuthorizer } from '../src/plugin/pty/permissions.ts'
+import { setWebPolicyAuthorizer } from '../src/web/server/web-policy.ts'
 import { currentBuildInfo, resetBuildInfoCache } from '../src/plugin/pty/read-build-info.ts'
 import { describeBuild } from '../src/shared/build-info.ts'
 import type { Notice } from '../src/shared/notice.ts'
 import { setNoticeEmitter } from '../src/v2/rpc.ts'
 import { restartDaemonRoute } from '../src/web/server/handlers/daemon.ts'
 import { handleHealth } from '../src/web/server/handlers/health.ts'
+import { TicketStore } from '../src/shared/token.ts'
 import { getParentSessions } from '../src/web/server/handlers/parent-sessions.ts'
 import { handleServerInfo } from '../src/web/server/handlers/server-info.ts'
 import {
@@ -28,7 +29,7 @@ import type { routes } from '../src/web/shared/routes.ts'
 import type { HealthResponse } from '../src/web/shared/types.ts'
 
 afterEach(() => {
-  setPermissionAuthorizer(null)
+  setWebPolicyAuthorizer(null)
   setParentSessionTitleResolver(null)
   mock.restore()
 })
@@ -99,25 +100,15 @@ describe('the daemon route', () => {
 })
 
 describe('handleHealth', () => {
-  it('reports session counts, uptime and websocket connections', async () => {
-    spyOn(manager, 'list').mockReturnValue([
-      { status: 'running' },
-      { status: 'exited' },
-      { status: 'running' },
-    ] as ReturnType<typeof manager.list>)
+  it('is liveness only: no pid, uptime, session or websocket detail', async () => {
+    const body = (await handleHealth().json()) as HealthResponse & Record<string, unknown>
 
-    const response = await handleHealth({
-      pendingWebSockets: 4,
-    } as unknown as Bun.Server<undefined>)
-
-    expect((await response).status).toBe(200)
-    const body = (await response.json()) as HealthResponse
     expect(body.status).toBe('healthy')
-    expect(body.sessions).toEqual({ total: 3, active: 2 })
-    expect(body.websocket.connections).toBe(4)
-    expect(body.uptime).toBeGreaterThan(0)
-    expect(body.memory?.rss).toBeGreaterThan(0)
-    expect(body.responseTime).toBeGreaterThanOrEqual(0)
+    expect(body.service).toBe('agentterm')
+    expect(typeof body.timestamp).toBe('string')
+    for (const detail of ['pid', 'uptime', 'sessions', 'websocket', 'memory', 'responseTime']) {
+      expect(body).not.toHaveProperty(detail)
+    }
   })
 })
 
@@ -166,7 +157,11 @@ describe('session handlers', () => {
 
   it('rejects invalid JSON bodies', async () => {
     const response = await createSession(
-      new Request('http://localhost/api/sessions', { method: 'POST', body: 'not-json' })
+      new Request('http://localhost/api/sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: 'not-json',
+      })
     )
     expect(response.status).toBe(400)
     expect(await response.text()).toContain('Invalid JSON in request body')
@@ -177,6 +172,7 @@ describe('session handlers', () => {
       const response = await createSession(
         new Request('http://localhost/api/sessions', {
           method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         })
       )
@@ -187,11 +183,11 @@ describe('session handlers', () => {
 
   it('creates a session and checks command/workdir permissions', async () => {
     const checks: string[] = []
-    setPermissionAuthorizer({
-      checkCommand: async (command) => {
+    setWebPolicyAuthorizer({
+      checkCommand: async (command: string) => {
         checks.push(`cmd:${command}`)
       },
-      checkWorkdir: async (workdir) => {
+      checkWorkdir: async (workdir: string) => {
         checks.push(`dir:${workdir}`)
       },
     })
@@ -200,6 +196,7 @@ describe('session handlers', () => {
     const response = await createSession(
       new Request('http://localhost/api/sessions', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           command: 'echo',
           args: ['hi'],
@@ -225,12 +222,14 @@ describe('session handlers', () => {
   })
 
   it('surfaces spawn errors as a 400', async () => {
+    setWebPolicyAuthorizer({ checkCommand: async () => {}, checkWorkdir: async () => {} })
     spyOn(manager, 'spawn').mockImplementation(() => {
       throw new Error('spawn exploded')
     })
     const response = await createSession(
       new Request('http://localhost/api/sessions', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ command: 'echo' }),
       })
     )
@@ -263,6 +262,7 @@ describe('session handlers', () => {
     it('rejects invalid JSON', async () => {
       const request = {
         params: { id: 'pty_web' },
+        headers: new Headers({ 'content-type': 'application/json' }),
         json: async () => {
           throw new Error('bad json')
         },
@@ -276,6 +276,7 @@ describe('session handlers', () => {
     it('requires a string data field', async () => {
       const request = {
         params: { id: 'pty_web' },
+        headers: new Headers({ 'content-type': 'application/json' }),
         json: async () => ({ data: 123 }),
       } as unknown as BunRequest<typeof routes.session.input.path>
 
@@ -288,6 +289,7 @@ describe('session handlers', () => {
       spyOn(manager, 'write').mockReturnValue(false)
       const request = {
         params: { id: 'pty_web' },
+        headers: new Headers({ 'content-type': 'application/json' }),
         json: async () => ({ data: 'hello' }),
       } as unknown as BunRequest<typeof routes.session.input.path>
 
@@ -300,6 +302,7 @@ describe('session handlers', () => {
       const writeSpy = spyOn(manager, 'write').mockReturnValue(true)
       const request = {
         params: { id: 'pty_web' },
+        headers: new Headers({ 'content-type': 'application/json' }),
         json: async () => ({ data: 'hello' }),
       } as unknown as BunRequest<typeof routes.session.input.path>
 
@@ -406,32 +409,55 @@ describe('session handlers', () => {
 })
 
 describe('handleUpgrade', () => {
-  it('rejects non-websocket requests with 426', () => {
-    const response = handleUpgrade({} as Bun.Server<undefined>, new Request('http://localhost/ws'))
+  /** The bound address the guard compares against. */
+  const boundUrl = new URL('http://localhost:4321/')
+
+  it('rejects non-websocket requests with 426, once they have a ticket', () => {
+    const tickets = new TicketStore()
+    const response = handleUpgrade(
+      { url: boundUrl } as unknown as Bun.Server<undefined>,
+      new Request(`http://localhost/ws?ticket=${tickets.mint()}`),
+      tickets
+    )
     expect(response).toBeInstanceOf(Response)
     expect((response as Response).status).toBe(426)
   })
 
+  it('refuses an upgrade without a ticket', () => {
+    const tickets = new TicketStore()
+    const response = handleUpgrade(
+      { url: boundUrl } as unknown as Bun.Server<undefined>,
+      new Request('http://localhost/ws'),
+      tickets
+    ) as Response
+    expect(response.status).toBe(401)
+    expect(response.headers.get('www-authenticate')).toContain('Bearer')
+  })
+
   it('returns undefined when the upgrade succeeds', () => {
     const server = {
+      url: boundUrl,
       upgrade: () => true,
     } as unknown as Bun.Server<undefined>
-    const request = new Request('http://localhost/ws', {
+    const tickets = new TicketStore()
+    const request = new Request(`http://localhost:4321/ws?ticket=${tickets.mint()}`, {
       headers: { upgrade: 'websocket' },
     })
 
-    expect(handleUpgrade(server, request)).toBeUndefined()
+    expect(handleUpgrade(server, request, tickets)).toBeUndefined()
   })
 
   it('returns 400 when the upgrade fails', () => {
     const server = {
+      url: boundUrl,
       upgrade: () => false,
     } as unknown as Bun.Server<undefined>
-    const request = new Request('http://localhost/ws', {
+    const tickets = new TicketStore()
+    const request = new Request(`http://localhost:4321/ws?ticket=${tickets.mint()}`, {
       headers: { upgrade: 'websocket' },
     })
 
-    const response = handleUpgrade(server, request) as Response
+    const response = handleUpgrade(server, request, tickets) as Response
     expect(response.status).toBe(400)
   })
 })

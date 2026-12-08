@@ -16,6 +16,7 @@ import {
   setOutputFilterMode,
 } from '../../../plugin/pty/filter-mode.ts'
 import { logPtyEvent } from '../../../plugin/pty/plugin-log.ts'
+import { requireJsonContentType } from '../request-guard.ts'
 import { ErrorResponse, JsonResponse } from './responses.ts'
 import { SECURITY_HEADERS } from './security-headers.ts'
 
@@ -45,6 +46,9 @@ export function handleGetOutputFiltering(): JsonResponse {
  * sends one gets the same 400 as a typo, and the answer names every valid mode.
  */
 export async function handleSetOutputFiltering(request: Request): Promise<Response> {
+  const wrongType = requireJsonContentType(request)
+  if (wrongType !== null) return wrongType
+
   const body: unknown = await request.json().catch(() => null)
   const requested = modeOf(body)
   const mode = typeof requested === 'string' ? parseOutputFilterMode(requested) : null

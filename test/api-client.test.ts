@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { apiFetch, apiFetchJson, createApiClient } from '../src/web/shared/api-client.ts'
+import { setAuthToken } from '../src/web/shared/auth-token.ts'
 import { routes } from '../src/web/shared/routes.ts'
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -18,10 +19,15 @@ function installLocation(): void {
 
 afterEach(() => {
   mock.restore()
+  setAuthToken(null)
   Reflect.deleteProperty(globalThis, 'location')
 })
 
 describe('apiFetch', () => {
+  // This file asserts the headers it builds; the token belongs to another file's
+  // module state in the same process.
+  beforeEach(() => setAuthToken(null))
+
   it('builds a URL from path params and query values', async () => {
     const fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse([]))
 

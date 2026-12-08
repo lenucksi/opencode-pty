@@ -7,6 +7,17 @@ export const routes = {
     path: '/health',
     methods: ['GET'] as const,
   },
+  /**
+   * A single-use ticket for a WebSocket upgrade.
+   *
+   * The capability token must not appear in a WebSocket URL - a proxy log or a
+   * browser history would keep it - so the client exchanges it here, over an
+   * authenticated POST, for a ticket that the upgrade consumes once.
+   */
+  wsTicket: {
+    path: '/api/ws-ticket',
+    methods: ['POST'] as const,
+  },
   server: {
     path: '/api/server',
     methods: ['GET'] as const,

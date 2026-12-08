@@ -19,6 +19,7 @@
 
 import { PtyClient } from '../client/pty-client.ts'
 import { connectToDaemon, getPtyManager } from '../plugin/pty/manager.ts'
+import { pairingUrlFor } from '../shared/runtime.ts'
 
 /**
  * Serve the interface and print its address.
@@ -39,7 +40,9 @@ export async function main(): Promise<void> {
     hostname: process.env.PTY_WEB_HOSTNAME,
     directory: process.cwd(),
   })
-  console.log(url)
+  // The pairing URL, not a bare address: the browser needs the token, and the
+  // fragment is the one place it does not reach a proxy log.
+  console.log(pairingUrlFor(url) ?? url)
 
   const stop = (): void => {
     manager.disconnect()

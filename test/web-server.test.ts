@@ -35,6 +35,15 @@ describe('Web Server', () => {
   describe('HTTP Endpoints', () => {
     let managedTestServer: ManagedTestServer
     let disposableStack: DisposableStack
+    /** The 1.4.0 API needs the capability token; the server holds it in-process. */
+    const request = (path: string, init: RequestInit = {}) =>
+      fetch(`${managedTestServer.server.server.url}${path}`, {
+        ...init,
+        headers: {
+          authorization: `Bearer ${managedTestServer.server.authToken}`,
+          ...(init.headers as Record<string, string> | undefined),
+        },
+      })
 
     beforeAll(async () => {
       disposableStack = new DisposableStack()
@@ -95,7 +104,7 @@ describe('Web Server', () => {
     })
 
     it('should return sessions list', async () => {
-      const response = await fetch(`${managedTestServer.server.server.url}/api/sessions`)
+      const response = await request('/api/sessions')
       expect(response.status).toBe(200)
       expect(response.headers.get('content-type')).toContain('application/json')
 
@@ -127,9 +136,7 @@ describe('Web Server', () => {
 
       await rawDataPromise
 
-      const response = await fetch(
-        `${managedTestServer.server.server.url}/api/sessions/${session.id}`
-      )
+      const response = await request(`/api/sessions/${session.id}`)
       expect(response.status).toBe(200)
 
       const sessionData = await response.json()
@@ -140,14 +147,12 @@ describe('Web Server', () => {
 
     it('should return 404 for non-existent session', async () => {
       const nonexistentId = crypto.randomUUID()
-      const response = await fetch(
-        `${managedTestServer.server.server.url}/api/sessions/${nonexistentId}`
-      )
+      const response = await request(`/api/sessions/${nonexistentId}`)
       expect(response.status).toBe(404)
     }, 200)
 
     it('should reject invalid timeout values during session creation', async () => {
-      const response = await fetch(`${managedTestServer.server.server.url}/api/sessions`, {
+      const response = await request('/api/sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -183,14 +188,11 @@ describe('Web Server', () => {
       // Wait for PTY to start
       await sessionUpdatePromise
 
-      const response = await fetch(
-        `${managedTestServer.server.server.url}/api/sessions/${session.id}/input`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ data: 'test input\n' }),
-        }
-      )
+      const response = await request(`/api/sessions/${session.id}/input`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: 'test input\n' }),
+      })
 
       // Should return success
       expect(response.status).toBe(200)
@@ -225,12 +227,9 @@ describe('Web Server', () => {
       // Wait for PTY to start
       await sessionRunningPromise
 
-      const response = await fetch(
-        `${managedTestServer.server.server.url}/api/sessions/${session.id}`,
-        {
-          method: 'DELETE',
-        }
-      )
+      const response = await request(`/api/sessions/${session.id}`, {
+        method: 'DELETE',
+      })
 
       expect(response.status).toBe(200)
       const result = await response.json()
@@ -247,13 +246,10 @@ describe('Web Server', () => {
         parentSessionId: 'test',
       })
 
-      const response = await fetch(
-        `${managedTestServer.server.server.url}/api/sessions/${session.id}`,
-        { method: 'DELETE' }
-      )
+      const response = await request(`/api/sessions/${session.id}`, { method: 'DELETE' })
       expect(response.status).toBe(200)
 
-      const listResponse = await fetch(`${managedTestServer.server.server.url}/api/sessions`)
+      const listResponse = await request('/api/sessions')
       const sessions = (await listResponse.json()) as PTYSessionInfo[]
       expect(sessions.some((s) => s.id === session.id)).toBe(true)
     }, 1000)
@@ -266,20 +262,15 @@ describe('Web Server', () => {
         parentSessionId: 'test',
       })
 
-      const response = await fetch(
-        `${managedTestServer.server.server.url}/api/sessions/${session.id}/cleanup`,
-        { method: 'DELETE' }
-      )
+      const response = await request(`/api/sessions/${session.id}/cleanup`, { method: 'DELETE' })
       expect(response.status).toBe(200)
       expect((await response.json()).success).toBe(true)
 
-      const listResponse = await fetch(`${managedTestServer.server.server.url}/api/sessions`)
+      const listResponse = await request('/api/sessions')
       const sessions = (await listResponse.json()) as PTYSessionInfo[]
       expect(sessions.some((s) => s.id === session.id)).toBe(false)
 
-      const getResponse = await fetch(
-        `${managedTestServer.server.server.url}/api/sessions/${session.id}`
-      )
+      const getResponse = await request(`/api/sessions/${session.id}`)
       expect(getResponse.status).toBe(404)
     }, 1000)
 
@@ -304,9 +295,7 @@ describe('Web Server', () => {
       // Wait a bit for output to be captured
       await sessionExitedPromise
 
-      const response = await fetch(
-        `${managedTestServer.server.server.url}/api/sessions/${session.id}/buffer/raw`
-      )
+      const response = await request(`/api/sessions/${session.id}/buffer/raw`)
       expect(response.status).toBe(200)
 
       const bufferData = await response.json()
@@ -319,9 +308,7 @@ describe('Web Server', () => {
       expect(bufferData.raw).toBe('line1\r\nline2\r\nline3\r\n')
 
       // `since` returns only the suffix after the given character offset.
-      const sinceResponse = await fetch(
-        `${managedTestServer.server.server.url}/api/sessions/${session.id}/buffer/raw?since=10`
-      )
+      const sinceResponse = await request(`/api/sessions/${session.id}/buffer/raw?since=10`)
       expect(sinceResponse.status).toBe(200)
       const sinceData = await sinceResponse.json()
       expect(sinceData.offset).toBe(10)
@@ -330,7 +317,7 @@ describe('Web Server', () => {
     })
 
     it('should return index.html for non-existent endpoints', async () => {
-      const response = await fetch(`${managedTestServer.server.server.url}/api/nonexistent`)
+      const response = await request('/api/nonexistent')
       expect(response.status).toBe(200)
       const text = await response.text()
       expect(text).toContain('<div id="root"></div>')

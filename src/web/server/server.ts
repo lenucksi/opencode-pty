@@ -1,6 +1,15 @@
-import type { Server } from 'bun'
+import type { BunRequest, Server } from 'bun'
+import { isPtyHealth } from '../../shared/health.ts'
 import type { Notice } from '../../shared/notice.ts'
 import { removeOrigin, writeOrigin } from '../../shared/runtime.ts'
+import {
+  bearerToken,
+  hashToken,
+  mintToken,
+  TICKET_TTL_MS,
+  TicketStore,
+  tokenMatches,
+} from '../../shared/token.ts'
 import { routes } from '../shared/routes.ts'
 import { CallbackManager } from './callback-manager.ts'
 import { handleHealth } from './handlers/health.ts'
@@ -30,9 +39,16 @@ const NOTICE_TOPIC = 'notices'
 import { restartDaemonRoute } from './handlers/daemon.ts'
 import { handleUsageDocs } from './handlers/usage-docs.ts'
 import { handleLicenses } from './handlers/licenses.ts'
+import { ErrorResponse, JsonResponse } from './handlers/responses.ts'
 import { handleGetOutputFiltering, handleSetOutputFiltering } from './handlers/output-filtering.ts'
 import { handleWebSocketMessage } from './handlers/websocket.ts'
 import type { WSMessageServerNotice } from '../shared/types.ts'
+import {
+  allowsRemoteBind,
+  assertLoopbackBind,
+  guardRequest,
+  isLoopbackHostname,
+} from './request-guard.ts'
 
 export interface ServerOptions {
   port?: number
@@ -42,6 +58,54 @@ export interface ServerOptions {
   worktree?: string
   /** The daemon generation this server's manager belongs to. */
   generation?: string
+}
+
+/**
+ * The 401 every guarded route answers without a usable token.
+ *
+ * No data, a `WWW-Authenticate` challenge, and the same answer for missing,
+ * empty and wrong: telling them apart helps nobody but a guesser.
+ */
+function unauthorized(): Response {
+  return new ErrorResponse('a bearer token is required', 401, {
+    'WWW-Authenticate': 'Bearer realm="agentterm"',
+  })
+}
+
+/**
+ * Every HTTP route goes through two gates before its handler runs.
+ *
+ * The provenance guard comes first: `server.url` is the address this request
+ * actually reached, so a Host header naming anything else is refused while the
+ * bind is loopback (see `request-guard.ts`). Then the capability token: the
+ * web API is full control of this user's PTYs, and another local user or a
+ * foreign page must not have it. The WebSocket route is guarded inside
+ * `handleUpgrade`, because its handler must answer the upgrade itself.
+ */
+function guarded<P extends string>(
+  handler: (request: BunRequest<P>) => Response | Promise<Response>,
+  tokenHash: Buffer
+): (request: BunRequest<P>, server: Server<undefined>) => Response | Promise<Response> {
+  return (request, server) => {
+    const denied = guardRequest(request, server.url)
+    if (denied !== null) return denied
+    if (!tokenMatches(bearerToken(request.headers.get('authorization')), tokenHash)) {
+      return unauthorized()
+    }
+    return handler(request)
+  }
+}
+
+/**
+ * The shell and its assets are public on purpose: a browser navigation cannot
+ * carry an `Authorization` header, so the page must load before it can read the
+ * pairing token from its fragment and use it for the API. They still get the
+ * provenance guard - static files are not an API.
+ */
+function publicGuarded<P extends string>(
+  handler: (request: BunRequest<P>) => Response | Promise<Response>
+): (request: BunRequest<P>, server: Server<undefined>) => Response | Promise<Response> {
+  return (request, server) => guardRequest(request, server.url) ?? handler(request)
 }
 
 export const MAX_PORT_FALLBACK_ATTEMPTS = 10
@@ -113,22 +177,19 @@ async function probeExistingServer(port: number, ownGeneration: string | undefin
     if (!response.ok) {
       return
     }
-    const body = (await response.json()) as Record<string, unknown>
-    if (body.status === 'healthy' && body.sessions !== undefined && body.websocket !== undefined) {
-      const generation = typeof body.generation === 'string' ? body.generation : undefined
-      const pid = typeof body.pid === 'number' ? body.pid : undefined
-      const same =
-        ownGeneration !== undefined && generation !== undefined && generation === ownGeneration
-      const detail = [
-        generation === undefined ? '' : `generation ${generation}`,
-        pid === undefined ? '' : `pid ${pid}`,
-      ]
-        .filter((part) => part !== '')
-        .join(', ')
+    const body = (await response.json()) as unknown
+    if (isPtyHealth(body)) {
+      // The minimal health shape carries no generation, but an older server's
+      // richer one still does; when it is there, name it. When it is not, the
+      // warning says only what it can prove rather than guessing.
+      const legacy = body as { generation?: unknown }
+      const generation = typeof legacy.generation === 'string' ? legacy.generation : undefined
+      const same = ownGeneration !== undefined && generation === ownGeneration
+      const detail = generation === undefined ? '' : ` (generation ${generation})`
       console.warn(
         same
-          ? `[opencode-pty] a stale server from this daemon generation (${detail}) still holds port ${port}; binding the next free port. Run 'agentterm-admin doctor' for the full picture.`
-          : `[opencode-pty] another instance${detail === '' ? '' : ` (${detail})`} already runs on port ${port}; binding the next free port (a foreign server is never reused).`
+          ? `[opencode-pty] a stale server from this daemon generation${detail} still holds port ${port}; binding the next free port. Run 'agentterm-admin doctor' for the full picture.`
+          : `[opencode-pty] another instance${detail} already runs on port ${port}; binding the next free port (a foreign server is never reused).`
       )
     }
   } catch {
@@ -144,6 +205,13 @@ export class PTYServer implements Disposable {
   private readonly options?: ServerOptions
   /** The published origin record, removed when the server is disposed. */
   private readonly originFile: string | null
+  /**
+   * The capability token for this instance. It is published only in the 0600
+   * origin record and handed to a browser through the pairing fragment.
+   */
+  private readonly token = mintToken()
+  private readonly tokenHash = hashToken(this.token)
+  private readonly tickets = new TicketStore()
 
   private constructor(staticRoutes: Record<string, Response>, options?: ServerOptions) {
     this.staticRoutes = staticRoutes
@@ -166,6 +234,7 @@ export class PTYServer implements Disposable {
             hostname,
             port,
             generation: options?.generation,
+            token: this.token,
           })
         : null
     this.stack.use({ [Symbol.dispose]: () => removeOrigin(this.originFile) })
@@ -199,6 +268,16 @@ export class PTYServer implements Disposable {
   private startWebServer(): Server<undefined> {
     const port = resolveWebPort(this.options)
     const hostname = this.options?.hostname ?? process.env.PTY_WEB_HOSTNAME ?? '::1'
+
+    // Refuse before anything binds: a rejected hostname must not leave a
+    // half-started server or an origin record behind. One warning, not one per
+    // port attempt, and it names what the operator has just given up.
+    assertLoopbackBind(hostname)
+    if (!isLoopbackHostname(hostname) && allowsRemoteBind()) {
+      console.warn(
+        `[opencode-pty] the web interface is bound to ${hostname}, which is not a loopback address. Its only authentication is the per-server token in the 0600 origin record, so anyone who can read that file or the pairing URL can read every session and start commands on this machine. Keep it on a trusted network and behind a firewall.`
+      )
+    }
 
     // No explicit port: OS-assigned ephemeral port, can never conflict.
     if (port === 0) {
@@ -238,59 +317,65 @@ export class PTYServer implements Disposable {
         // an asset a later build added falls through to `serveStaticFallback`, so a
         // new build is picked up on reload instead of the next restart - shell and
         // assets alike.
-        '/': () => serveIndexHtml(),
-        '/index.html': () => serveIndexHtml(),
-        [routes.websocket.path]: (req: Request) => handleUpgrade(this.server, req),
-        [routes.health.path]: () => handleHealth(this.server),
-        [routes.server.path]: () => handleServerInfo(this.server),
+        '/': publicGuarded(() => serveIndexHtml()),
+        '/index.html': publicGuarded(() => serveIndexHtml()),
+        [routes.websocket.path]: (req: Request) => handleUpgrade(this.server, req, this.tickets),
+        [routes.health.path]: () => handleHealth(),
+        [routes.wsTicket.path]: {
+          POST: guarded(
+            () => new JsonResponse({ ticket: this.mintTicket(), expiresInMs: TICKET_TTL_MS }),
+            this.tokenHash
+          ),
+        },
+        [routes.server.path]: guarded(() => handleServerInfo(this.server), this.tokenHash),
         [routes.docs.path]: {
-          GET: () => handleUsageDocs(),
+          GET: guarded(() => handleUsageDocs(), this.tokenHash),
         },
         [routes.licenses.path]: {
-          GET: () => handleLicenses(),
+          GET: guarded(() => handleLicenses(), this.tokenHash),
         },
         [routes.outputFiltering.path]: {
-          GET: () => handleGetOutputFiltering(),
-          PUT: (request: Request) => handleSetOutputFiltering(request),
+          GET: guarded(() => handleGetOutputFiltering(), this.tokenHash),
+          PUT: guarded((request: Request) => handleSetOutputFiltering(request), this.tokenHash),
         },
         [routes.daemon.path]: {
-          POST: (request: Request) => restartDaemonRoute(request),
+          POST: guarded((request: Request) => restartDaemonRoute(request), this.tokenHash),
         },
         [routes.parentSessions.path]: {
-          GET: getParentSessions,
+          GET: guarded(getParentSessions, this.tokenHash),
         },
         [routes.sessions.path]: {
-          GET: getSessions,
-          POST: createSession,
-          DELETE: clearSessions,
+          GET: guarded(getSessions, this.tokenHash),
+          POST: guarded(createSession, this.tokenHash),
+          DELETE: guarded(clearSessions, this.tokenHash),
         },
         [routes.sessions.bulk.path]: {
-          POST: bulkRemoveSessions,
+          POST: guarded(bulkRemoveSessions, this.tokenHash),
         },
         [routes.sessions.restore.path]: {
-          POST: restoreSessions,
+          POST: guarded(restoreSessions, this.tokenHash),
         },
         [routes.session.path]: {
-          GET: getSession,
-          DELETE: killSession,
+          GET: guarded(getSession, this.tokenHash),
+          DELETE: guarded(killSession, this.tokenHash),
         },
         [routes.session.cleanup.path]: {
-          DELETE: cleanupSession,
+          DELETE: guarded(cleanupSession, this.tokenHash),
         },
         [routes.session.input.path]: {
-          POST: sendInput,
+          POST: guarded(sendInput, this.tokenHash),
         },
         [routes.session.log.path]: {
-          GET: getSessionLog,
+          GET: guarded(getSessionLog, this.tokenHash),
         },
         [routes.session.buffer.raw.path]: {
-          GET: getRawBuffer,
+          GET: guarded(getRawBuffer, this.tokenHash),
         },
         [routes.session.buffer.plain.path]: {
-          GET: getPlainBuffer,
+          GET: guarded(getPlainBuffer, this.tokenHash),
         },
         [routes.session.screen.path]: {
-          GET: getSessionScreen,
+          GET: guarded(getSessionScreen, this.tokenHash),
         },
       },
 
@@ -320,6 +405,28 @@ export class PTYServer implements Disposable {
   /** The address a client opens; the bound address, not the requested one. */
   public get origin(): string {
     return this.server.url.origin
+  }
+
+  /**
+   * The URL a browser opens to pair: the token in the fragment, never the path.
+   *
+   * Not for logs, notices or an agent: it grants command execution as this user.
+   */
+  public get pairingUrl(): string {
+    return `${this.origin}/#token=${this.token}`
+  }
+
+  /**
+   * The token, for an in-process caller that needs to mint a ticket or answer a
+   * request it makes itself. Not for output.
+   */
+  public get authToken(): string {
+    return this.token
+  }
+
+  /** A single-use WebSocket ticket, for an in-process client (tests, the TUI). */
+  public mintTicket(): string {
+    return this.tickets.mint()
   }
 
   public getWsUrl(): string {

@@ -5,6 +5,7 @@ import { manager } from '../src/plugin/pty/manager.ts'
 import { ptySpawn } from '../src/plugin/pty/tools/spawn.ts'
 import { bulkRemoveSessions, restoreSessions } from '../src/web/server/handlers/sessions.ts'
 import { createApiClient } from '../src/web/shared/api-client.ts'
+import { setAuthToken } from '../src/web/shared/auth-token.ts'
 import { routes } from '../src/web/shared/routes.ts'
 import { ManagedTestServer } from './utils.ts'
 
@@ -30,10 +31,12 @@ beforeAll(async () => {
   disposableStack = new DisposableStack()
   managedTestServer = await ManagedTestServer.create()
   disposableStack.use(managedTestServer)
+  setAuthToken(managedTestServer.server.authToken)
 })
 
 afterAll(() => {
   manager.clearAllSessions()
+  setAuthToken(null)
   disposableStack.dispose()
 })
 
@@ -179,13 +182,17 @@ describe('bulk removal keeps the two kinds of target apart', () => {
 
 describe('a removal request is rejected rather than guessed at', () => {
   function request(body: unknown) {
-    return { json: async () => body } as unknown as BunRequest<typeof routes.sessions.bulk.path>
+    return {
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => body,
+    } as unknown as BunRequest<typeof routes.sessions.bulk.path>
   }
 
   it('needs a body', async () => {
     const spy = spyOn(manager, 'bulkRemove')
 
     const response = await bulkRemoveSessions({
+      headers: new Headers({ 'content-type': 'application/json' }),
       json: async () => {
         throw new Error('no body')
       },
@@ -254,13 +261,14 @@ describe('the collection routes are not shadowed by the :id route', () => {
   function url(path: string): string {
     return new URL(path, managedTestServer.server.server.url).toString()
   }
+  const auth = () => ({ authorization: `Bearer ${managedTestServer.server.authToken}` })
 
   it('reaches the bulk handler', async () => {
     // 400 and not 404: `:id` declares GET and DELETE only, so if Bun matched the
     // parameter before the static segment this would answer 405.
     const response = await fetch(url(routes.sessions.bulk.path), {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...auth() },
       body: JSON.stringify({ ids: [] }),
     })
 
@@ -270,7 +278,7 @@ describe('the collection routes are not shadowed by the :id route', () => {
   it('reaches the restore handler', async () => {
     const response = await fetch(url(routes.sessions.restore.path), {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...auth() },
       body: JSON.stringify({ ids: [] }),
     })
 
@@ -278,14 +286,17 @@ describe('the collection routes are not shadowed by the :id route', () => {
   })
 
   it('leaves the single-session route working', async () => {
-    const response = await fetch(url('/api/sessions/pty_does_not_exist'), { method: 'DELETE' })
+    const response = await fetch(url('/api/sessions/pty_does_not_exist'), {
+      method: 'DELETE',
+      headers: auth(),
+    })
     expect(response.status).toBe(400)
   })
 
   it('leaves the remove-everything route untouched', async () => {
     // `DELETE /api/sessions` with no body is still the nuke the tests and the
     // E2E fixtures rely on to start from a clean slate.
-    const response = await fetch(url(routes.sessions.path), { method: 'DELETE' })
+    const response = await fetch(url(routes.sessions.path), { method: 'DELETE', headers: auth() })
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ success: true })
   })

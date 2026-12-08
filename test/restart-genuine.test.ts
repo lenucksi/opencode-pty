@@ -13,12 +13,16 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { PtyClient } from '../src/client/pty-client.ts'
 
 const stamp = Date.now()
-const socketPath = `/tmp/opencode-pty-genuine-${stamp}.sock`
-const stateDir = `/tmp/opencode-pty-genuine-state-${stamp}`
+// The daemon refuses a socket in a directory any other account owns; /tmp itself is
+// such a directory, so the socket gets its own 0700 case directory.
+const caseDir = `/tmp/opencode-pty-genuine-${stamp}`
+const socketPath = `${caseDir}/ptyd.sock`
+const stateDir = `${caseDir}/state`
 let daemonProc: ReturnType<typeof Bun.spawn>
 
 describe('a genuine startup loss is still reported', () => {
   beforeAll(async () => {
+    mkdirSync(caseDir, { recursive: true })
     mkdirSync(stateDir, { recursive: true })
     // An archive written by an older daemon generation: its process is gone, so the
     // startup mark is correct here - unlike a merely reconnecting client.
@@ -93,10 +97,7 @@ describe('a genuine startup loss is still reported', () => {
     } catch {}
     await Bun.sleep(200)
     try {
-      rmSync(socketPath)
-    } catch {}
-    try {
-      rmSync(stateDir, { recursive: true, force: true })
+      rmSync(caseDir, { recursive: true, force: true })
     } catch {}
   })
 

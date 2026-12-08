@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { Plugin } from '@opencode/plugin/tui'
 import { RGBA } from '@opentui/core'
 import { manager } from '../src/plugin/pty/manager.ts'
+import { authHeadersFor } from '../src/shared/runtime.ts'
 import { ptySpawn } from '../src/plugin/pty/tools/spawn.ts'
 import { type ActionDeps, type Actions, createActions } from '../src/tui/actions.ts'
 import type { PanelSession } from '../src/tui/lib.ts'
@@ -229,7 +230,9 @@ describe('removing a session', () => {
 
     await actions.removeSession(session({ id, title: 'doomed' }))
 
-    const remaining = await fetch(`${origin()}/api/sessions`).then((r) => r.json())
+    const remaining = await fetch(`${origin()}/api/sessions`, {
+      headers: authHeadersFor(origin()),
+    }).then((r) => r.json())
     expect(JSON.stringify(remaining)).not.toContain(id)
     expect(recorded.toasts.map((t) => t.message)).toContain('Removed doomed')
   })
@@ -306,7 +309,9 @@ describe('confirming a removal', () => {
     await Bun.sleep(20)
 
     expect(recorded.toasts).toEqual([])
-    const remaining = await fetch(`${origin()}/api/sessions`).then((r) => r.json())
+    const remaining = await fetch(`${origin()}/api/sessions`, {
+      headers: authHeadersFor(origin()),
+    }).then((r) => r.json())
     expect(JSON.stringify(remaining)).toContain(id)
   })
 
@@ -321,7 +326,9 @@ describe('confirming a removal', () => {
     actions.confirmRemove(session({ id, status: 'running' }))
     await Bun.sleep(60)
 
-    const remaining = await fetch(`${origin()}/api/sessions`).then((r) => r.json())
+    const remaining = await fetch(`${origin()}/api/sessions`, {
+      headers: authHeadersFor(origin()),
+    }).then((r) => r.json())
     expect(JSON.stringify(remaining)).not.toContain(id)
   })
 })
@@ -343,7 +350,9 @@ describe('clearing finished sessions', () => {
     })
     await createActions(deps(state)).clearFinished()
 
-    const remaining = await fetch(`${origin()}/api/sessions`).then((r) => r.json())
+    const remaining = await fetch(`${origin()}/api/sessions`, {
+      headers: authHeadersFor(origin()),
+    }).then((r) => r.json())
     const ids = (remaining as PanelSession[]).map((s) => s.id)
     expect(ids).not.toContain(gone)
     expect(ids).not.toContain(alsoGone)
@@ -607,7 +616,9 @@ describe('the header’s clear handler', () => {
     await Bun.sleep(30)
 
     expect(stopped).toBe(true)
-    const remaining = await fetch(`${origin()}/api/sessions`).then((r) => r.json())
+    const remaining = await fetch(`${origin()}/api/sessions`, {
+      headers: authHeadersFor(origin()),
+    }).then((r) => r.json())
     expect(JSON.stringify(remaining)).not.toContain(id)
   })
 })

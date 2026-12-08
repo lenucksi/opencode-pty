@@ -32,10 +32,16 @@ embedded in that binary and re-entered with `--daemon`; its lifecycle commands a
 `agentterm-admin daemon ...`.
 
 **Scope:** agentterm is a local tool. Its daemon socket and web UI are local trust
-surfaces: the web server has no authentication and no Origin/Host check, so keep the UI
-on loopback, do not expose the port to a network, and do not share its URL. Remote
-OpenCode/TUI access is not supported; an SSH port-forward reduces network exposure but
-does not close the local browser gap. See [`docs/upgrade.md`](docs/upgrade.md).
+surfaces. Since 1.4.0 the web API requires a per-server capability token, delivered to
+a browser by a `/#token=...` pairing URL; the page keeps it in this tab's session
+storage (never a cookie or long-lived storage). That stops other local
+users, other hosts and foreign web origins; it does **not** stop a same-UID process
+(which can read the 0600 origin record) or root. It binds loopback only unless
+`PTY_WEB_ALLOW_REMOTE=1` is set deliberately, and it also checks Origin and Host. Keep
+the UI on loopback, do not expose the port to a network, and do not share the pairing
+URL. Remote OpenCode/TUI access is not supported; an SSH port-forward reduces network
+exposure but does not close the local browser gap. See [`docs/security.md`](docs/security.md)
+for the trust boundary and each control, and [`docs/upgrade.md`](docs/upgrade.md).
 
 ## Project status
 
@@ -318,6 +324,7 @@ More detail: [`docs/how-it-works.md`](docs/how-it-works.md), [`docs/diagrams.md`
 
 - [`docs/api.md`](docs/api.md) — REST API and WebSocket streaming
 - [`docs/configuration.md`](docs/configuration.md) — environment variables, permissions, retention
+- [`docs/security.md`](docs/security.md) — trust boundary, controls and what is not protected
 - [`docs/daemon.md`](docs/daemon.md) — the daemon, its lifecycle and the web server
 - [`docs/upgrade.md`](docs/upgrade.md) — upgrading from a previous release
 - [`docs/web-ui.md`](docs/web-ui.md) — Web UI features and starting it

@@ -184,6 +184,27 @@ export function printHuman(command: AdminCommand, message: string, data: unknown
   }
   if (command === 'doctor') {
     // The findings already say which record is stale, foreign or duplicated.
+    // The socket line reports the mode and owner even when both are correct: the
+    // permission is the whole point of the check, so its value belongs in the answer.
+    const report = data as {
+      daemon?: {
+        socketPath?: string
+        socketExists?: boolean
+        socketMode?: number | null
+        socketOwner?: number | null
+      }
+    } | null
+    const daemon = report?.daemon
+    if (daemon?.socketPath !== undefined) {
+      const mode = daemon.socketMode
+      const detail =
+        mode === null || mode === undefined
+          ? daemon.socketExists === true
+            ? 'mode unknown'
+            : 'absent'
+          : `mode ${(mode & 0o777).toString(8).padStart(3, '0')}, owner uid ${daemon.socketOwner ?? '?'}`
+      console.log(`daemon socket ${daemon.socketPath}: ${detail}`)
+    }
     // The full report is one `--json` away when a machine needs the fields.
     return
   }

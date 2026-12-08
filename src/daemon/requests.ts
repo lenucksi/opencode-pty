@@ -27,6 +27,7 @@ export interface WireClient {
   lastSeen: number
 }
 
+import { assertLoopbackBind } from '../web/server/request-guard.ts'
 import { type WireParams, spawnFrom } from './spawn-options.ts'
 
 /**
@@ -153,6 +154,11 @@ export function createRequestHandler(
     get_state_dir: () => ({ stateDir: store.getRoot() }),
     web_start: async (params) => {
       if (web === undefined) throw new Error('this daemon has no web server')
+      // The server refuses a non-loopback bind too; checked here as well so the
+      // decision belongs to the RPC that accepted the hostname, not only to the
+      // thing it happens to call. The socket cannot talk its way around it.
+      const hostname = (params.hostname as string | undefined) ?? process.env.PTY_WEB_HOSTNAME
+      if (hostname !== undefined) assertLoopbackBind(hostname)
       return {
         url: await web.start({
           port: params.port as number | undefined,

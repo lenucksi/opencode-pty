@@ -221,6 +221,8 @@ describe('port conflict classification', () => {
         if (new URL(request.url).pathname !== '/health') return new Response('busy')
         return Response.json({
           status: 'healthy',
+          service: 'agentterm',
+          timestamp: new Date().toISOString(),
           generation,
           pid: 424242,
           sessions: { total: 0, active: 0 },

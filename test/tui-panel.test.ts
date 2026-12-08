@@ -928,11 +928,15 @@ describe('the PTY sidebar panel', () => {
     }
   })
 
-  // The route that needs no key at all, and the reason it exists. This server publishes NO record
-  // (it was never given a directory to file one under), so a panel that only reads records can
-  // never find it - and a panel that asks can, because the answer comes from the live server.
-  test('finds a server that published no record at all, by asking', async () => {
-    const server = await PTYServer.createServer({ hostname: '127.0.0.1' })
+  // The route that needs no key at all, and the reason it exists. This server publishes its
+  // record under a DIFFERENT directory, so a panel that only reads its own key can never find
+  // it - and a panel that asks can, because the answer comes from the live server. The token is
+  // still read from the record by address, which is why the record has to exist somewhere.
+  test('finds a server filed under another key, by asking', async () => {
+    const server = await PTYServer.createServer({
+      hostname: '127.0.0.1',
+      directory: `/tmp/pty-rpc-only-${process.pid}`,
+    })
     try {
       await spawnSession('unfiled-session', 'sh', ['-c', 'exit 1'])
       const seen = observed()
@@ -1745,7 +1749,12 @@ describe('the PTY sidebar panel', () => {
             },
           ])
         }
-        if (path === '/health') return Response.json({ status: 'healthy', sessions: {} })
+        if (path === '/health')
+          return Response.json({
+            status: 'healthy',
+            service: 'agentterm',
+            timestamp: new Date().toISOString(),
+          })
         // The screen route failing, which is what a VT that cannot be replayed does.
         return Response.json({ error: 'render failed' }, { status: 500 })
       },

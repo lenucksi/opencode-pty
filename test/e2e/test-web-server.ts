@@ -40,13 +40,18 @@ if (process.env.NODE_ENV === 'test') {
   if (!server.server.url) {
     throw new Error('Server URL not available. File an issue if you need this feature.')
   }
+  // The token the fixtures authenticate with; a browser gets it in the pairing fragment.
+  // Written before the port file, because the fixture treats the port as "ready".
+  await Bun.write(`/tmp/test-server-token-${workerIndex}.txt`, server.authToken)
   await Bun.write(`/tmp/test-server-port-${workerIndex}.txt`, server.server.url.href)
 }
 
 // Health check for test mode
 if (process.env.NODE_ENV === 'test') {
   try {
-    const response = await fetch(`${server.server.url}/api/sessions`)
+    const response = await fetch(`${server.server.url}/api/sessions`, {
+      headers: { authorization: `Bearer ${server.authToken}` },
+    })
     if (!response.ok) {
       console.error('Server health check failed')
       process.exit(1)

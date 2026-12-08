@@ -73,7 +73,9 @@ describe('notices reach the page', () => {
     const server = await getOrCreateServer()
     await installNoticeChannel()
 
-    const socket = new WebSocket(server.getWsUrl())
+    const socket = new WebSocket(
+      `${server.getWsUrl()}?ticket=${encodeURIComponent(server.mintTicket() ?? '')}`
+    )
     await new Promise((resolve) => {
       socket.onopen = resolve
     })
@@ -101,7 +103,9 @@ describe('notices reach the page', () => {
     const server = await getOrCreateServer()
     await installNoticeChannel()
 
-    const socket = new WebSocket(server.getWsUrl())
+    const socket = new WebSocket(
+      `${server.getWsUrl()}?ticket=${encodeURIComponent(server.mintTicket() ?? '')}`
+    )
     await new Promise((resolve) => {
       socket.onopen = resolve
     })

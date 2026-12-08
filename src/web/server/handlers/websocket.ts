@@ -1,6 +1,6 @@
 import type { ServerWebSocket } from 'bun'
 import { getPtyManager } from '../../../plugin/pty/manager.ts'
-import { checkCommandPermission, checkWorkdirPermission } from '../../../plugin/pty/permissions'
+import { getWebPolicyAuthorizer } from '../web-policy.ts'
 import {
   CustomError,
   type WSMessageClient,
@@ -132,9 +132,12 @@ class WebSocketHandler {
 
   private async handleSpawn(ws: ServerWebSocket<undefined>, message: WSMessageClientSpawnSession) {
     try {
-      await checkCommandPermission(message.command, message.args ?? [])
+      // The same web-route gate the REST create endpoint uses: a spawn frame is a
+      // spawn, whichever transport carried it.
+      const policy = getWebPolicyAuthorizer()
+      await policy.checkCommand(message.command, message.args ?? [])
       if (message.workdir) {
-        await checkWorkdirPermission(message.workdir)
+        await policy.checkWorkdir(message.workdir)
       }
 
       const sessionInfo = await getPtyManager().spawn(message)

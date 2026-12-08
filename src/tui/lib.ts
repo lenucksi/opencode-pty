@@ -377,13 +377,8 @@ export function tail(text: string, lines: number): string {
 /**
  * Does this look like the PTY server's `/health` payload?
  *
- * Every published origin is only a hint about where to look, so a candidate is
- * confirmed by this shape. Something else can answer on a loopback port too:
- * CUPS owns `[::1]:631` on the machine this was built on and returns an HTML
- * error page there.
+ * The shape lives in `shared/health.ts` because the server, the admin probe and
+ * this panel all decide the same question; re-exported here so the panel's
+ * imports read as one module.
  */
-export function isPtyHealth(value: unknown): boolean {
-  if (!value || typeof value !== 'object') return false
-  const health = value as { status?: unknown; sessions?: unknown }
-  return health.status === 'healthy' && !!health.sessions && typeof health.sessions === 'object'
-}
+export { isPtyHealth } from '../shared/health.ts'

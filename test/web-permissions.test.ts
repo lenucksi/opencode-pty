@@ -2,26 +2,31 @@ import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import type { ServerWebSocket } from 'bun'
 import { manager } from '../src/plugin/pty/manager.ts'
 import {
+  getPermissionAuthorizer,
   setPermissionAuthorizer,
   type PermissionAuthorizer,
 } from '../src/plugin/pty/permissions.ts'
+import { PolicyAuthorizer } from '../src/plugin/pty/policy-authorizer.ts'
+import { ptySpawn } from '../src/plugin/pty/tools/spawn.ts'
 import type { PTYSessionInfo } from '../src/plugin/pty/types.ts'
 import { createSession } from '../src/web/server/handlers/sessions.ts'
 import { handleWebSocketMessage } from '../src/web/server/handlers/websocket.ts'
+import { setWebPolicyAuthorizer } from '../src/web/server/web-policy.ts'
 import type { WSMessageServerError } from '../src/web/shared/types.ts'
 
 /**
  * The web interface and the permission gate.
  *
- * Inside OpenCode the gate is the host's: the model's tool calls carry a session,
- * and the host evaluates its rules and prompts the user. A browser talking to the
- * web interface has no session - there is no conversation the rules could belong
- * to - so the host cannot be asked about it.
+ * Inside OpenCode the gate for a tool call is the host's: the model's tool calls
+ * carry a session, and the host evaluates its rules and prompts the user. A
+ * browser talking to the web interface has no session - there is no conversation
+ * the rules could belong to - so the host cannot be asked about it.
  *
- * The seam is what matters here: the web interface asks the same question every
- * other route asks, so a policy of its own (the one the MCP route and the
- * standalone binary will use) drops into the same place and refuses what it
- * refuses.
+ * So the web route enforces a policy of its own, and enforces it with
+ * deny-by-default: the user configured the web interface, they did not say yes to
+ * every command it can start. That policy is scoped to this route (DEC-1 option
+ * C) - the daemon does not install it globally, so a plugin tool call the host
+ * already approved is not asked the same question a second time.
  */
 
 function buildSpawnInfo(overrides: Partial<PTYSessionInfo> = {}): PTYSessionInfo {
@@ -56,45 +61,57 @@ function createFakeWebSocket(sentMessages: string[]): ServerWebSocket<undefined>
   } as unknown as ServerWebSocket<undefined>
 }
 
-/** A policy that refuses everything, standing in for the one the MCP route will use. */
-function refusingPolicy(): PermissionAuthorizer {
-  return {
-    checkCommand: async () => {
-      throw new Error('PTY spawn denied: the policy refuses this command.')
-    },
-    checkWorkdir: async () => {},
-  }
+/** The policy the web route runs with on a machine that never allowed anything. */
+function denyByDefaultPolicy(): PolicyAuthorizer {
+  return new PolicyAuthorizer({
+    rules: [],
+    defaultEffect: 'deny',
+    diagnosis:
+      'web interface; policy files: /test/opencode.json; set PTY_PERMISSION to allow commands',
+  })
+}
+
+function allowPolicy(): PolicyAuthorizer {
+  return new PolicyAuthorizer({
+    rules: [{ action: 'bash', resource: '*', effect: 'allow' }],
+    defaultEffect: 'deny',
+  })
+}
+
+function sessionRequest(body: unknown): Request {
+  return new Request('http://localhost/api/sessions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
 }
 
 describe('the web interface and the permission gate', () => {
   afterEach(() => {
+    setWebPolicyAuthorizer(null)
     setPermissionAuthorizer(null)
     mock.restore()
   })
 
-  it('refuses REST session creation when the policy refuses the command', async () => {
-    setPermissionAuthorizer(refusingPolicy())
+  it('refuses REST session creation when the policy allows nothing', async () => {
+    setWebPolicyAuthorizer(denyByDefaultPolicy())
     const spawnSpy = spyOn(manager, 'spawn').mockReturnValue(buildSpawnInfo())
 
     const response = await createSession(
-      new Request('http://localhost/api/sessions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          command: 'echo',
-          args: ['blocked'],
-          description: 'Denied REST session',
-        }),
-      })
+      sessionRequest({ command: 'echo', args: ['blocked'], description: 'Denied REST session' })
     )
 
     expect(response.status).toBe(400)
-    expect(await response.text()).toContain('the policy refuses this command')
+    const message = await response.text()
+    expect(message).toContain('denied by the permission policy')
+    // The refusal has to say where the rules come from and how to allow one.
+    expect(message).toContain('/test/opencode.json')
+    expect(message).toContain('PTY_PERMISSION')
     expect(spawnSpy).not.toHaveBeenCalled()
   })
 
-  it('refuses WebSocket session creation when the policy refuses the command', async () => {
-    setPermissionAuthorizer(refusingPolicy())
+  it('refuses WebSocket session creation when the policy allows nothing', async () => {
+    setWebPolicyAuthorizer(denyByDefaultPolicy())
     const spawnSpy = spyOn(manager, 'spawn').mockReturnValue(buildSpawnInfo())
     const sentMessages: string[] = []
 
@@ -114,28 +131,51 @@ describe('the web interface and the permission gate', () => {
     expect(sentMessages).toHaveLength(1)
     const message = JSON.parse(sentMessages[0] ?? '{}') as WSMessageServerError
     expect(message.type).toBe('error')
-    expect(message.error.message).toContain('the policy refuses this command')
+    expect(message.error.message).toContain('denied by the permission policy')
   })
 
-  // The host cannot answer for a session it does not know, and a browser has no
-  // session. That is the whole reason the web interface asks a policy of its own
-  // rather than the host.
-  it('starts what the user asked for, because the host has no session to ask about', async () => {
+  it('spawns what an explicit allow rule names', async () => {
+    setWebPolicyAuthorizer(allowPolicy())
     const spawnSpy = spyOn(manager, 'spawn').mockReturnValue(buildSpawnInfo())
 
     const response = await createSession(
-      new Request('http://localhost/api/sessions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          command: 'echo',
-          args: ['allowed'],
-          description: 'Web session',
-        }),
-      })
+      sessionRequest({ command: 'echo', args: ['allowed'], description: 'Allowed web session' })
     )
 
     expect(response.status).toBe(200)
     expect(spawnSpy).toHaveBeenCalled()
+  })
+
+  // DEC-1 option C, the property that keeps this from double-gating: the web
+  // policy is this route's, and the plugin's own gate is untouched. A tool call
+  // the host approved starts even while the web route would refuse the command.
+  it('does not become the gate of a plugin tool call', async () => {
+    const hostGate: PermissionAuthorizer = {
+      checkCommand: async () => {},
+      checkWorkdir: async () => {},
+    }
+    setPermissionAuthorizer(hostGate)
+    setWebPolicyAuthorizer(denyByDefaultPolicy())
+
+    expect(getPermissionAuthorizer()).toBe(hostGate)
+
+    const result = await ptySpawn.execute(
+      { command: 'echo', args: ['host-approved'], description: 'plugin tool spawn' },
+      {
+        sessionID: 'web-policy-scope-test',
+        messageID: 'msg-1',
+        agent: 'test-agent',
+        abort: new AbortController().signal,
+        metadata: () => {},
+        ask: async () => {},
+        directory: '/tmp',
+        worktree: '/tmp',
+      }
+    )
+    const output = typeof result === 'string' ? result : result.output
+
+    expect(output).toContain('<pty_spawned')
+    const id = /<pty_spawned id="([^"]+)"/.exec(output)?.[1]
+    if (id !== undefined) manager.kill(id, true)
   })
 })

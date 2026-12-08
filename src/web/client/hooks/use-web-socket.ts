@@ -11,6 +11,7 @@ import type {
   WSMessageServerSessionUpdate,
 } from '../../shared/types.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { api } from '../../shared/api-client.ts'
 
 interface UseWebSocketOptions {
   activeSession: PTYSessionInfo | null
@@ -133,8 +134,19 @@ export function useWebSocket({
       }
     }
 
-    const connect = () => {
-      const ws = new WebSocket(`ws://${location.host}/ws`)
+    const connect = async () => {
+      // The token never goes in a WebSocket URL; a single-use ticket does. A
+      // failed exchange is a transient error like a failed socket, so it takes
+      // the same reconnect path rather than freezing the page.
+      let ticket: string
+      try {
+        ticket = (await api.wsTicket()).ticket
+      } catch {
+        scheduleReconnect()
+        return
+      }
+      if (closedByUs) return
+      const ws = new WebSocket(`ws://${location.host}/ws?ticket=${encodeURIComponent(ticket)}`)
       wsRef.current = ws
       lastMessageAtRef.current = Date.now()
 
@@ -185,9 +197,7 @@ export function useWebSocket({
         if (closedByUs) {
           return
         }
-        const delay = Math.min(RECONNECT_MAX_DELAY, RECONNECT_MIN_DELAY * 2 ** attempts)
-        attempts += 1
-        reconnectTimer = setTimeout(connect, delay)
+        scheduleReconnect()
       }
 
       ws.onerror = () => {
@@ -196,7 +206,14 @@ export function useWebSocket({
       }
     }
 
-    connect()
+    function scheduleReconnect() {
+      if (closedByUs) return
+      const delay = Math.min(RECONNECT_MAX_DELAY, RECONNECT_MIN_DELAY * 2 ** attempts)
+      attempts += 1
+      reconnectTimer = setTimeout(() => void connect(), delay)
+    }
+
+    void connect()
 
     // Coming back to a suspended tab should not wait for the watchdog tick.
     const onVisibility = () => {

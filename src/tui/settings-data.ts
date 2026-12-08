@@ -1,4 +1,5 @@
 import { describeBuild } from '../shared/build-info.ts'
+import { authHeadersFor } from '../shared/runtime.ts'
 import {
   OUTPUT_FILTER_MODES,
   type OutputFilterMode,
@@ -241,7 +242,14 @@ async function request(origin: string, path: string, init?: RequestInit): Promis
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
   try {
-    const res = await fetch(`${origin}${path}`, { ...init, signal: controller.signal })
+    const res = await fetch(`${origin}${path}`, {
+      ...init,
+      headers: {
+        ...authHeadersFor(`${origin}${path}`),
+        ...(init?.headers as Record<string, string> | undefined),
+      },
+      signal: controller.signal,
+    })
     if (!res.ok) throw new HttpError(res.status)
     return await res.json()
   } finally {

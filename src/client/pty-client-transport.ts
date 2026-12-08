@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path'
 
 import type { SessionNotifier } from '../adapters/types.ts'
 import {
+  assertNotSymlink,
   daemonLogPath,
   daemonMissing,
   defaultSocketPath,
@@ -126,6 +127,12 @@ export class PtyClientTransport {
 
   private async connectOnce(): Promise<void> {
     this.stopped = false
+
+    // Never follow a symlink: a socket path that is one is not the daemon's, it is
+    // a second account's redirect. The directory can be one too, and then every
+    // path below it lies about which socket is being reached.
+    assertNotSymlink(dirname(this.socketPath))
+    assertNotSymlink(this.socketPath)
 
     // A socket that answers is a daemon's; a socket that does not is a leftover.
     if (existsSync(this.socketPath) && !(await socketAnswers(this.socketPath))) {

@@ -10,7 +10,9 @@
  */
 
 import {
+  chmodSync,
   closeSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -28,6 +30,96 @@ export function isProcessAlive(pid: number): boolean {
     return true
   } catch {
     return false
+  }
+}
+
+/** Permission bits as an operator reads them: `600`, not `384`. */
+export function formatPermissionBits(mode: number): string {
+  return (mode & 0o777).toString(8).padStart(3, '0')
+}
+
+function currentUid(): number | null {
+  return typeof process.getuid === 'function' ? process.getuid() : null
+}
+
+/**
+ * Refuse a symlink at a path the daemon or a client is about to use.
+ *
+ * Following it would put the socket - or the directory holding it - somewhere the
+ * caller did not name, which is exactly what a second local account could use to
+ * redirect a socket into a place it can reach.
+ */
+export function assertNotSymlink(path: string): void {
+  let info: ReturnType<typeof lstatSync> | null = null
+  try {
+    info = lstatSync(path)
+  } catch {
+    // Missing: nothing to refuse. mkdir/stat below report their own failures.
+    return
+  }
+  if (info.isSymbolicLink()) {
+    throw new Error(`${path} is a symbolic link; refusing to use it`)
+  }
+}
+
+/**
+ * Make `path` a directory only this account can list or use.
+ *
+ * A directory created 0755 exposes the live PTY socket to every local account, and
+ * an existing one may already be that way - so an existing directory is corrected,
+ * not merely inspected. A directory owned by somebody else is not one this process
+ * may tighten: chmod would fail, and the failure has to be the answer rather than
+ * serving in the open. The error names path, owner and mode so it can be fixed.
+ */
+export function ensurePrivateDirectory(path: string): void {
+  assertNotSymlink(path)
+  mkdirSync(path, { recursive: true, mode: 0o700 })
+  // Re-check after mkdir: a symlink can appear between the check and the create.
+  assertNotSymlink(path)
+  const info = statSync(path)
+  if (!info.isDirectory()) {
+    throw new Error(`${path} is not a directory (mode ${formatPermissionBits(info.mode)})`)
+  }
+  const uid = currentUid()
+  if (uid !== null && info.uid !== uid) {
+    throw new Error(
+      `${path} is owned by uid ${info.uid}, expected ${uid} (mode ${formatPermissionBits(info.mode)})`
+    )
+  }
+  if ((info.mode & 0o777) === 0o700) return
+  try {
+    chmodSync(path, 0o700)
+  } catch (error) {
+    throw new Error(
+      `${path} has mode ${formatPermissionBits(info.mode)} and owner ${info.uid}; cannot set 700: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    )
+  }
+  const updated = statSync(path)
+  if ((updated.mode & 0o777) !== 0o700) {
+    throw new Error(
+      `${path} has mode ${formatPermissionBits(updated.mode)} after chmod; expected 700`
+    )
+  }
+}
+
+/**
+ * Restrict a bound Unix socket to this account.
+ *
+ * `Bun.listen` creates the socket with the process umask, which on a normal machine
+ * is 022 - a socket every local account can connect to and speak the daemon protocol
+ * on. The chmod is what turns that file into a socket only its owner can use. A
+ * socket that cannot be restricted is unlinked by the caller instead of served.
+ */
+export function lockDownSocket(socketPath: string): void {
+  assertNotSymlink(socketPath)
+  chmodSync(socketPath, 0o600)
+  const info = statSync(socketPath)
+  if ((info.mode & 0o777) !== 0o600) {
+    throw new Error(
+      `${socketPath} has mode ${formatPermissionBits(info.mode)} after chmod; expected 600`
+    )
   }
 }
 
@@ -234,7 +326,14 @@ export async function startDaemon(options: {
   // that does not exist yet. On a machine where the daemon has never run, that
   // directory is missing - and a lock that cannot be taken is a lock that is
   // never held, which is a daemon nobody starts.
-  mkdirSync(dirname(options.socketPath), { recursive: true, mode: 0o700 })
+  //
+  // The directories are tightened BEFORE anything is spawned, so there is no
+  // window in which the daemon binds into a 0755 directory. A path that is a
+  // symlink, or a directory this account does not own, fails here - no daemon,
+  // no socket.
+  ensurePrivateDirectory(dirname(options.socketPath))
+  ensurePrivateDirectory(options.stateDir)
+  assertNotSymlink(options.socketPath)
   if (!acquireStartLock(options.lockPath)) {
     // Another client is starting one. Waiting for its socket is the whole
     // cooperation: a second daemon would only fight the first for the path.

@@ -11,11 +11,18 @@
  * 1 hour) and then shuts down, flushing all buffers to disk first.
  */
 
-import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 
-import { isProcessAlive, socketAnswers, socketIsYoung } from '../client/daemon-start.ts'
+import {
+  assertNotSymlink,
+  ensurePrivateDirectory,
+  isProcessAlive,
+  lockDownSocket,
+  socketAnswers,
+  socketIsYoung,
+} from '../client/daemon-start.ts'
 import { manager } from '../plugin/pty/manager.ts'
 import {
   rawOutputCallbacks,
@@ -134,10 +141,21 @@ const { values } = parseArgs({
 const socketPath = values.socket as string
 const stateDir = values['state-dir'] as string
 
-// Ensure socket directory exists
-const socketDir = socketPath.substring(0, socketPath.lastIndexOf('/'))
-mkdirSync(socketDir, { recursive: true, mode: 0o700 })
-mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+// The socket and its archive are local trust surfaces: every local account that can
+// reach the socket can speak the daemon protocol. The directories are tightened, and
+// a symlink or a folder owned by another account stops the daemon before it binds.
+const socketDir = dirname(socketPath)
+try {
+  ensurePrivateDirectory(socketDir)
+  ensurePrivateDirectory(stateDir)
+  assertNotSymlink(socketPath)
+} catch (error) {
+  logPtyEvent(
+    'error',
+    `refusing to serve ${socketPath}: ${error instanceof Error ? error.message : String(error)}`
+  )
+  process.exit(1)
+}
 
 interface ArchiveOwner {
   pid: number
@@ -460,6 +478,27 @@ try {
   servedIno = statSync(socketPath).ino
 } catch {
   servedIno = null
+}
+// `Bun.listen` creates the socket with the process umask, which leaves it open to
+// every local account. Restrict it now, and if that fails, remove what we just
+// bound rather than serve a socket anybody can talk to.
+try {
+  lockDownSocket(socketPath)
+} catch (error) {
+  logPtyEvent(
+    'error',
+    `refusing to serve an unsecured socket at ${socketPath}: ${
+      error instanceof Error ? error.message : String(error)
+    }`
+  )
+  if (pathIsMine()) {
+    try {
+      unlinkSync(socketPath)
+    } catch {
+      // Already gone, or not ours to remove.
+    }
+  }
+  process.exit(1)
 }
 logPtyEvent('info', `daemon listening on ${socketPath}`)
 

@@ -23,6 +23,11 @@ export async function handleServerInfo(server: Bun.Server<undefined>) {
     generation: description.generation,
     uiUrl: `${server.url.origin}/`,
     port: Number(server.url.port),
+    // Identity and load live here rather than on /health: this route needs the
+    // token, so another local user cannot read them.
+    pid: process.pid,
+    uptime: process.uptime(),
+    websocket: { connections: server.pendingWebSockets },
     sessions: {
       total: description.sessions,
       running: description.running,

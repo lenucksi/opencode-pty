@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react'
 
+import { getAuthToken } from '../../shared/auth-token.ts'
+
 interface DownloadMenuProps {
   sessionId: string
 }
@@ -7,11 +9,13 @@ interface DownloadMenuProps {
 const OPTIONS = [
   {
     format: 'plain',
+    extension: 'txt',
     label: 'Text (.txt)',
     hint: 'Readable text: control characters removed',
   },
   {
     format: 'raw',
+    extension: 'log',
     label: 'Raw with control characters (.log)',
     hint: 'Exactly what the process emitted, escape sequences included',
   },
@@ -26,6 +30,28 @@ const OPTIONS = [
  */
 export function DownloadMenu({ sessionId }: DownloadMenuProps) {
   const detailsRef = useRef<HTMLDetailsElement>(null)
+
+  // The log route is authenticated like every other one, and a link cannot carry
+  // the header - so the bytes are fetched here and handed to the browser as a blob.
+  const download = async (format: string, extension: string) => {
+    detailsRef.current?.removeAttribute('open')
+    const token = getAuthToken()
+    const response = await fetch(`/api/sessions/${sessionId}/log?format=${format}`, {
+      headers: token === null ? {} : { Authorization: `Bearer ${token}` },
+    })
+    if (!response.ok) {
+      console.error(`download failed: ${response.status} ${response.statusText}`)
+      return
+    }
+    const url = URL.createObjectURL(await response.blob())
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${sessionId}.${extension}`
+    document.body.append(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 
   useEffect(() => {
     const close = () => detailsRef.current?.removeAttribute('open')
@@ -54,15 +80,15 @@ export function DownloadMenu({ sessionId }: DownloadMenuProps) {
       </summary>
       <div className="download-menu-items">
         {OPTIONS.map((option) => (
-          <a
+          <button
             key={option.format}
+            type="button"
             className="download-menu-item"
-            href={`/api/sessions/${sessionId}/log?format=${option.format}&download=1`}
             title={option.hint}
-            onClick={() => detailsRef.current?.removeAttribute('open')}
+            onClick={() => void download(option.format, option.extension)}
           >
             {option.label}
-          </a>
+          </button>
         ))}
       </div>
     </details>

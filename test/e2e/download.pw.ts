@@ -28,7 +28,7 @@ extendedTest.describe('session log download', () => {
 
       const [plain] = await Promise.all([
         page.waitForEvent('download'),
-        menu.locator('a', { hasText: 'Text (.txt)' }).click(),
+        menu.locator('button', { hasText: 'Text (.txt)' }).click(),
       ])
       expect(plain.suggestedFilename()).toMatch(/\.txt$/)
       const plainText = readFileSync((await plain.path()) as string, 'utf8')
@@ -39,7 +39,7 @@ extendedTest.describe('session log download', () => {
       await menu.locator('summary').click()
       const [raw] = await Promise.all([
         page.waitForEvent('download'),
-        menu.locator('a', { hasText: 'Raw with control characters' }).click(),
+        menu.locator('button', { hasText: 'Raw with control characters' }).click(),
       ])
       expect(raw.suggestedFilename()).toMatch(/\.log$/)
       const rawText = readFileSync((await raw.path()) as string, 'utf8')

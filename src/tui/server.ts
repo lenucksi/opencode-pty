@@ -1,4 +1,9 @@
-import { candidateOrigins, originsForProject, readOrigins } from '../shared/runtime.ts'
+import {
+  authHeadersFor,
+  candidateOrigins,
+  originsForProject,
+  readOrigins,
+} from '../shared/runtime.ts'
 import { decodeScreen, isPtyHealth, type PanelSession, type ScreenContent } from './lib.ts'
 
 /**
@@ -17,7 +22,14 @@ async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Respon
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
   try {
-    return await fetch(url, { ...init, signal: controller.signal })
+    // The token comes from the origin record this process can read (0600, same
+    // user). /health and a legacy record need none; a new server refuses
+    // anything else, which is the point.
+    return await fetch(url, {
+      ...init,
+      headers: { ...authHeadersFor(url), ...(init?.headers as Record<string, string> | undefined) },
+      signal: controller.signal,
+    })
   } finally {
     clearTimeout(timer)
   }

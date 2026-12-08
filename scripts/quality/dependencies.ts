@@ -1,7 +1,7 @@
 import { captureCommand, runInherited } from './process.ts'
 
 export const MINIMUM_BUN_VERSION = '1.4.4'
-export const EXPECTED_PACKAGE_MANAGER = `bun@${MINIMUM_BUN_VERSION}`
+export const EXPECTED_PACKAGE_MANAGER = 'bun@1.4.5'
 
 function versionParts(version: string): [number, number, number] | null {
   const match = version.trim().match(/^(\d+)\.(\d+)\.(\d+)/)

@@ -2,7 +2,8 @@ import type { PTYSessionInfo, PTYStatus, SpawnOptions } from '../../plugin/pty/t
 import type { BuildInfo } from '../../shared/build-info.ts'
 
 export type { BulkRemoveResult, RestoreSessionsResult } from '../../plugin/pty/types'
-export type { HealthResponse, PTYSessionInfo, PTYStatus }
+export type { HealthResponse } from '../../shared/health.ts'
+export type { PTYSessionInfo, PTYStatus }
 
 /** Readable titles for the OpenCode sessions that requested visible PTYs. */
 export interface ParentSessionTitlesResponse {
@@ -142,26 +143,16 @@ export interface WSMessageServerError extends WSMessageServer {
   error: CustomError
 }
 
-interface HealthResponse {
-  status: 'healthy'
-  timestamp: string
-  /** The daemon generation behind this server; shared with every instance of it. */
-  generation: string
-  pid: number
-  uptime: number
-  sessions: { total: number; active: number }
-  websocket: { connections: number }
-  memory?: { rss: number; heapUsed: number; heapTotal: number }
-  responseTime?: number
-}
-
 /** `GET /api/server`: where the server is and which build it is. */
 export interface ServerInfoResponse {
   build: BuildInfo
   generation: string
   uiUrl: string
   port: number
+  pid: number
+  uptime: number
   sessions: { total: number; running: number; archived: number }
+  websocket: { connections: number }
   persist: { enabled: boolean; retention: RetentionPolicyShape }
 }
 

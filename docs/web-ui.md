@@ -56,22 +56,34 @@ there, so the interface shows the same sessions an OpenCode instance would - and
 machine with no daemon gets one started rather than an error.
 
 The server writes an origin record keyed by the directory it was started in, so a
-running OpenCode TUI can find it; the record is removed when the process ends.
+running OpenCode TUI can find it; the record is removed when the process ends. The
+record also carries the API token, which is why it is 0600.
 
-### The trust boundary: loopback only
+### Pairing and the trust boundary
 
-The web interface has **no authentication**, and neither the HTTP routes nor the
-WebSocket upgrade check `Origin` or `Host`. There is also **no permission
-authorizer** on this path: the interface is a human's own surface, and the host's
-rules are the host's business.
+The API requires a capability token. Open the **pairing URL** the server prints
+(`agentterm web` prints it; the `/pty-open-background-spy` command opens it):
 
-The consequence is blunt: anything that can reach the port can read every session's
-output and start, write to or kill processes as the user running the daemon.
+```
+http://127.0.0.1:<port>/#token=pty_...
+```
 
-So keep it on loopback. Do not expose the port (no reverse proxy, no port
-forwarding, no tunnel), and do not paste the URL into a chat, an issue or a shared
-document. `PTY_WEB_HOSTNAME` moves the bind address; pointing it at a non-loopback
-interface is a deliberate decision to trust that network, not a convenience.
+The fragment is not sent in the HTTP request, so it stays out of proxy and server
+logs. The page strips it from the address bar and keeps the token in this tab's
+`sessionStorage` — never a cookie, `localStorage` or anything that outlives the
+browser. A reload keeps working; a new tab, or a reload without the stored token,
+shows a pairing-required screen: pair again from the URL.
+
+The token stops other local users, other hosts and foreign web origins. It does
+**not** stop a process running as the same user (it can read the 0600 origin
+record) or root: those can already control the user's processes.
+
+The interface still enforces `Origin`, `Host` and `Sec-Fetch-Site` checks, and the
+permission policy it applies is deny-by-default: a command no rule allows is
+refused. The token is additional, not a replacement. Keep the port on loopback.
+`PTY_WEB_HOSTNAME` moves the bind address; a non-loopback bind is refused unless
+`PTY_WEB_ALLOW_REMOTE=1` opts in, and then the token is all that is in front of it.
+See [`security.md`](security.md) for the full trust boundary.
 
 ### Version
 

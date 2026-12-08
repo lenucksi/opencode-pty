@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, it } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -321,6 +331,79 @@ describe('SessionStore', () => {
     expect(store.list()).toEqual([])
     expect(store.read('pty_test')).toBeNull()
     expect(existsSync(join(root, 'pty_test'))).toBe(false)
+  })
+})
+
+// An archive written by an older version - or by anything that created the
+// directory without a mode - is 0755/0644, readable by every local account. The
+// output is plaintext and often carries credentials, so opening the store has to
+// correct it. Reverting the correction in the constructor leaves 0755 here and
+// fails these assertions; that is what makes them worth having.
+describe('SessionStore archive permissions', () => {
+  it('corrects a wider pre-existing archive on open, and still reads it', () => {
+    const root = tempRoot()
+    const dir = join(root, 'pty_legacy')
+    mkdirSync(dir, { recursive: true })
+    const meta = join(dir, 'meta.json')
+    const log = join(dir, 'output.log')
+    const index = join(root, 'index.json')
+    writeFileSync(
+      meta,
+      JSON.stringify({
+        ...sessionInfo({ id: 'pty_legacy', status: 'exited' }),
+        archived: true,
+        generation: 'gen-old',
+        bytes: 7,
+      })
+    )
+    writeFileSync(log, 'legacy\n')
+    writeFileSync(index, JSON.stringify([JSON.parse(readFileSync(meta, 'utf8'))]))
+    chmodSync(dir, 0o755)
+    for (const path of [meta, log, index]) chmodSync(path, 0o644)
+
+    const store = makeStore({ root })
+    // Safe and idempotent: the archive is still usable after the correction.
+    expect(store.list().map((entry) => entry.id)).toEqual(['pty_legacy'])
+    expect(store.read('pty_legacy')?.lines).toEqual(['legacy'])
+
+    expect(statSync(dir).mode & 0o777).toBe(0o700)
+    expect(statSync(meta).mode & 0o777).toBe(0o600)
+    expect(statSync(log).mode & 0o777).toBe(0o600)
+    expect(statSync(index).mode & 0o777).toBe(0o600)
+
+    // A second open is a no-op, not a failure.
+    const reopened = makeStore({ root })
+    expect(reopened.read('pty_legacy')?.lines).toEqual(['legacy'])
+    expect(statSync(dir).mode & 0o777).toBe(0o700)
+  })
+
+  it('does not follow a symlinked session directory into another path', () => {
+    const root = tempRoot()
+    const outside = mkdtempSync(join(tmpdir(), 'pty-outside-'))
+    roots.push(outside)
+    chmodSync(outside, 0o755)
+    writeFileSync(join(outside, 'output.log'), 'not ours\n')
+    chmodSync(join(outside, 'output.log'), 0o644)
+    symlinkSync(outside, join(root, 'pty_link'))
+    writeFileSync(
+      join(root, 'index.json'),
+      JSON.stringify([
+        {
+          ...sessionInfo({ id: 'pty_link', status: 'exited' }),
+          archived: true,
+          generation: 'gen-old',
+          bytes: 9,
+        },
+      ])
+    )
+
+    const store = makeStore({ root })
+    // Neither listed nor readable: the archive only serves what it wrote itself.
+    expect(store.get('pty_link')).toBeNull()
+    expect(store.read('pty_link')).toBeNull()
+    // And the target was not chmodded through the link.
+    expect(statSync(outside).mode & 0o777).toBe(0o755)
+    expect(statSync(join(outside, 'output.log')).mode & 0o777).toBe(0o644)
   })
 })
 

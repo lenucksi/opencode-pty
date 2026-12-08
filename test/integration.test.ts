@@ -20,12 +20,8 @@ describe('Web Server Integration', () => {
 
   describe('Full User Workflow', () => {
     it('should handle multiple concurrent sessions and clients', async () => {
-      await using managedTestClient1 = await ManagedTestClient.create(
-        managedTestServer.server.getWsUrl()
-      )
-      await using managedTestClient2 = await ManagedTestClient.create(
-        managedTestServer.server.getWsUrl()
-      )
+      await using managedTestClient1 = await ManagedTestClient.create(managedTestServer.wsUrl())
+      await using managedTestClient2 = await ManagedTestClient.create(managedTestServer.wsUrl())
 
       const title1 = crypto.randomUUID()
       const title2 = crypto.randomUUID()
@@ -71,7 +67,9 @@ describe('Web Server Integration', () => {
         session2ExitedPromise,
       ])
 
-      const response = await fetch(`${managedTestServer.server.server.url}/api/sessions`)
+      const response = await fetch(`${managedTestServer.server.server.url}/api/sessions`, {
+        headers: managedTestServer.authHeaders,
+      })
       const sessions = (await response.json()) as PTYSessionInfo[]
       expect(sessions.length).toBeGreaterThanOrEqual(2)
 
@@ -81,9 +79,7 @@ describe('Web Server Integration', () => {
     })
 
     it('should handle error conditions gracefully', async () => {
-      await using managedTestClient = await ManagedTestClient.create(
-        managedTestServer.server.getWsUrl()
-      )
+      await using managedTestClient = await ManagedTestClient.create(managedTestServer.wsUrl())
 
       const testSessionId = crypto.randomUUID()
 
@@ -109,7 +105,7 @@ describe('Web Server Integration', () => {
         `${managedTestServer.server.server.url}/api/sessions/${session.id}/input`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...managedTestServer.authHeaders },
           body: JSON.stringify({ data: 'test input\n' }),
         }
       )
@@ -129,9 +125,7 @@ describe('Web Server Integration', () => {
     })
 
     it('should handle input to sleeping session', async () => {
-      await using managedTestClient = await ManagedTestClient.create(
-        managedTestServer.server.getWsUrl()
-      )
+      await using managedTestClient = await ManagedTestClient.create(managedTestServer.wsUrl())
 
       const testSessionId = crypto.randomUUID()
 
@@ -157,7 +151,7 @@ describe('Web Server Integration', () => {
         `${managedTestServer.server.server.url}/api/sessions/${session.id}/input`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...managedTestServer.authHeaders },
           body: JSON.stringify({ data: 'input to sleeping process\n' }),
         }
       )
@@ -183,7 +177,11 @@ describe('Web Server Integration', () => {
 
       const promises: Promise<Response>[] = []
       for (let i = 0; i < 10; i++) {
-        promises.push(fetch(`${managedTestServer.server.server.url}/api/sessions/${session.id}`))
+        promises.push(
+          fetch(`${managedTestServer.server.server.url}/api/sessions/${session.id}`, {
+            headers: managedTestServer.authHeaders,
+          })
+        )
       }
 
       const responses = await Promise.all(promises)
@@ -204,7 +202,9 @@ describe('Web Server Integration', () => {
         parentSessionId: sessionId,
       })
 
-      const ws = new WebSocket(ptyServer.getWsUrl())
+      const ws = new WebSocket(
+        `${ptyServer.getWsUrl()}?ticket=${encodeURIComponent(ptyServer.mintTicket())}`
+      )
       await new Promise((resolve) => {
         ws.onopen = resolve
       })
@@ -213,7 +213,9 @@ describe('Web Server Integration', () => {
 
       ptyServer[Symbol.dispose]()
 
-      const response = await fetch(`${ptyServer.server.url}/api/sessions`).catch(() => null)
+      const response = await fetch(`${ptyServer.server.url}/api/sessions`, {
+        headers: { authorization: `Bearer ${ptyServer.authToken}` },
+      }).catch(() => null)
       expect(response).toBeNull()
     })
   })

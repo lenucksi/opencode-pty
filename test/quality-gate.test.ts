@@ -52,10 +52,9 @@ describe('local quality gate helpers', () => {
     expect(compareVersions('1.4.4', '1.4.3')).toBe(1)
     expect(compareVersions('2.0.0', '2.0.0')).toBe(0)
     expect(compareVersions('1.3.9', '1.4.4')).toBe(-1)
-    expect(() => validateBunToolchain('1.4.4', 'bun@1.4.4')).not.toThrow()
-    expect(() => validateBunToolchain('1.4.5', 'bun@1.4.4')).not.toThrow()
-    expect(() => validateBunToolchain('1.4.3', 'bun@1.4.4')).toThrow('Bun 1.4.4+ is required')
-    expect(() => validateBunToolchain('1.4.4', 'bun@1.3.8')).toThrow('packageManager')
+    expect(() => validateBunToolchain('1.4.5', 'bun@1.4.5')).not.toThrow()
+    expect(() => validateBunToolchain('1.4.3', 'bun@1.4.5')).toThrow('Bun 1.4.4+ is required')
+    expect(() => validateBunToolchain('1.4.5', 'bun@1.4.4')).toThrow('packageManager')
   })
 
   describe('the release-age window', () => {

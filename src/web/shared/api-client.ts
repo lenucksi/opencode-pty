@@ -13,6 +13,7 @@ import { routes } from './routes'
 import type { LicensesResponse } from './licenses.ts'
 import type { UsageDocsResponse } from './usage-docs.ts'
 import type { OutputFilterMode } from '../../plugin/pty/filter-mode.ts'
+import { getAuthToken, setAuthToken } from './auth-token.ts'
 
 /** What a roll of the daemon answered. */
 export interface DaemonRestartResponse {
@@ -24,6 +25,12 @@ export interface DaemonRestartResponse {
 /** The process-local output-filter mode. */
 export interface OutputFilteringResponse {
   readonly mode: OutputFilterMode
+}
+
+/** A single-use WebSocket ticket; the token itself never goes in a WS URL. */
+export interface WsTicketResponse {
+  readonly ticket: string
+  readonly expiresInMs: number
 }
 // Extract path parameters from route pattern at compile time
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- infer _ is intentional for type pattern matching
@@ -81,9 +88,13 @@ export async function apiFetch<
     }
   }
 
+  const token = getAuthToken()
   const fetchOptions: RequestInit = {
     method: options.method,
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token === null ? {} : { Authorization: `Bearer ${token}` }),
+    },
   }
 
   if (options.body && (options.method === 'POST' || options.method === 'PUT')) {
@@ -100,6 +111,12 @@ export async function apiFetchJson<
   T = unknown,
 >(route: Route, options: ApiFetchOptions<Route, Method>): Promise<T> {
   const response = await apiFetch(route, options)
+  if (response.status === 401 && typeof window !== 'undefined' && getAuthToken() !== null) {
+    // The server minted a new token (it restarted). Keeping the stale one would
+    // leave a page whose every request fails; pairing again is the only way back.
+    setAuthToken(null)
+    window.location.reload()
+  }
   if (!response.ok) {
     throw new Error(`API error: ${response.status} ${response.statusText}`)
   }
@@ -241,6 +258,13 @@ export function createApiClient(baseUrl: string) {
     server: () =>
       apiFetchJson<typeof routes.server, 'GET', ServerInfoResponse>(routes.server, {
         method: 'GET',
+        baseUrl,
+      }),
+
+    /** Exchange the token for one single-use WebSocket ticket. */
+    wsTicket: () =>
+      apiFetchJson<typeof routes.wsTicket, 'POST', WsTicketResponse>(routes.wsTicket, {
+        method: 'POST',
         baseUrl,
       }),
 

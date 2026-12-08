@@ -4,11 +4,15 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { PtyClient } from '../src/client/pty-client.ts'
 
 describe('Daemon Integration', () => {
-  const socketPath = `/tmp/opencode-pty-test-${Date.now()}.sock`
-  const stateDir = `/tmp/opencode-pty-test-state-${Date.now()}`
+  // The daemon refuses a socket whose parent directory any other account owns, so
+  // the socket gets its own 0700 directory instead of sitting directly in /tmp.
+  const caseDir = `/tmp/opencode-pty-test-${Date.now()}`
+  const socketPath = `${caseDir}/ptyd.sock`
+  const stateDir = `${caseDir}/state`
   let daemonProc: ReturnType<typeof Bun.spawn>
 
   beforeAll(async () => {
+    mkdirSync(caseDir, { recursive: true })
     mkdirSync(stateDir, { recursive: true })
     daemonProc = Bun.spawn(
       ['bun', 'run', 'src/daemon/index.ts', '--socket', socketPath, '--state-dir', stateDir],
@@ -40,10 +44,7 @@ describe('Daemon Integration', () => {
     } catch {}
     await Bun.sleep(200)
     try {
-      rmSync(socketPath)
-    } catch {}
-    try {
-      rmSync(stateDir, { recursive: true })
+      rmSync(caseDir, { recursive: true, force: true })
     } catch {}
   })
 
