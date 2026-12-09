@@ -26,8 +26,10 @@ import {
   policyAuthorizerOptions,
 } from '../src/mcp/index.ts'
 import { PolicyAuthorizer } from '../src/plugin/pty/policy-authorizer.ts'
+import { setPtyClient } from '../src/plugin/pty/manager.ts'
 import { setPermissionAuthorizer } from '../src/plugin/pty/permissions.ts'
 import { setToolRoute } from '../src/plugin/pty/tools/description.ts'
+import { fakeDaemon } from './utils.ts'
 import { getWaitPolicy, setWaitPolicy } from '../src/plugin/pty/wait-policy.ts'
 import { stopActiveServer } from '../src/v2/commands.ts'
 
@@ -156,6 +158,9 @@ describe('the MCP server', () => {
     const originalState = process.env.XDG_STATE_HOME
     process.env.XDG_RUNTIME_DIR = m.runtimeDir
     process.env.XDG_STATE_HOME = m.stateDir
+    // The daemon owns the web server; the helper asks it for the URL. A double
+    // stands in for the process this route would connect to.
+    setPtyClient(fakeDaemon())
     installRoute()
     installPolicy()
     const server = createMcpServer()
@@ -177,11 +182,35 @@ describe('the MCP server', () => {
     } finally {
       await client.close()
       stopActiveServer()
+      setPtyClient(null)
       if (originalRuntime === undefined) delete process.env.XDG_RUNTIME_DIR
       else process.env.XDG_RUNTIME_DIR = originalRuntime
       if (originalState === undefined) delete process.env.XDG_STATE_HOME
       else process.env.XDG_STATE_HOME = originalState
       setPermissionAuthorizer(null)
+      setToolRoute('opencode')
+    }
+  })
+
+  it('answers the web UI helper with the command when no daemon is connected', async () => {
+    // No client installed: this is the route that never connected, and the answer
+    // has to be something a reader can run rather than a local server nobody owns.
+    installRoute()
+    const server = createMcpServer()
+    const client = new Client({ name: 'in-process', version: '1.0.0' })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    await Promise.all([client.connect(clientTransport), server.connect(serverTransport)])
+    try {
+      const web = await client.callTool({ name: 'pty_webui', arguments: {} })
+
+      expect(web.isError).toBe(true)
+      expect(String((web.content as { text?: string }[])[0]?.text ?? '')).toContain(
+        'agentterm-admin daemon start'
+      )
+    } finally {
+      await client.close()
+      stopActiveServer()
+      setPtyClient(null)
       setToolRoute('opencode')
     }
   })

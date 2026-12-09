@@ -71,6 +71,8 @@ export interface PtyClientOptions {
    * with an actionable message instead of inventing machine state.
    */
   allowStart?: boolean
+  /** Extra environment for a daemon this client starts. Never applied to process.env. */
+  env?: Record<string, string | undefined>
   /** Who this client acts as, for the audit trail. Default: this process's route. */
   origin?: AuditOrigin
 }
@@ -100,6 +102,8 @@ export class PtyClientTransport {
   private allowStart: boolean
   /** Default origin a mutating request carries; the request may override it. */
   protected readonly defaultOrigin: AuditOrigin
+  /** Environment values a daemon this client starts should carry. */
+  private readonly daemonEnv: Record<string, string | undefined>
   private requestId = 0
   private pending = new Map<
     number,
@@ -130,6 +134,7 @@ export class PtyClientTransport {
     this.startTimeoutMs = options.startTimeoutMs ?? 10_000
     this.allowStart = options.allowStart ?? true
     this.defaultOrigin = options.origin ?? toolOrigin()
+    this.daemonEnv = options.env ?? {}
   }
 
   /** Connect to the daemon, auto-starting it if needed. */
@@ -272,6 +277,7 @@ export class PtyClientTransport {
       stateDir: this.stateDir,
       lockPath: this.lockFile,
       timeoutMs: this.startTimeoutMs,
+      env: this.daemonEnv,
     })
     try {
       await this.starting

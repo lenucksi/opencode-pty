@@ -3,6 +3,8 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as openModule from 'open'
+import { getPtyManager, setPtyClient } from '../src/plugin/pty/manager.ts'
+import { PtyClient } from '../src/client/pty-client.ts'
 import {
   enableDaemonFromOptions,
   getActiveServer,
@@ -11,6 +13,8 @@ import {
   stopActiveServer,
 } from '../src/v2/index.ts'
 import type { PluginContextV2 } from '../src/v2/types.ts'
+import { PTYServer } from '../src/web/server/server.ts'
+import { daemonServing, fakeDaemon } from './utils.ts'
 
 /**
  * The two boot paths that used to be covered only by accident: the daemon handover and
@@ -26,7 +30,6 @@ const ENV_KEYS = [
   'PTY_WEB_HOSTNAME',
   'PTY_RUNTIME_DIR',
   'PTY_WEB_ALLOW_REMOTE',
-  'PTY_DAEMON',
 ] as const
 
 let savedEnv: Record<string, string | undefined>
@@ -39,6 +42,7 @@ beforeEach(() => {
 afterEach(() => {
   mock.restore()
   stopActiveServer()
+  setPtyClient(null)
   for (const key of ENV_KEYS) {
     const value = savedEnv[key]
     if (value === undefined) delete process.env[key]
@@ -62,6 +66,17 @@ function isolatedRuntime(): { runtime: string; project: string; cleanup: () => v
   }
 }
 
+/** A real web server, published under this case's runtime dir, as the daemon's would be. */
+async function serving(project: string): Promise<PTYServer> {
+  const server = await PTYServer.createServer({
+    port: 0,
+    hostname: '127.0.0.1',
+    directory: project,
+  })
+  setPtyClient(daemonServing(server))
+  return server
+}
+
 describe('enableDaemonFromOptions', () => {
   it('hands the daemon its idle timeout and the web autostart before connecting', async () => {
     const seen: unknown[] = []
@@ -79,50 +94,118 @@ describe('enableDaemonFromOptions', () => {
       }
     )
 
-    // The daemon reads these from the environment, so they must be set before it is told
-    // to start - a value set afterwards reaches the next daemon generation, not this one.
-    expect(process.env.PTY_IDLE_TIMEOUT_MS).toBe('1234')
-    expect(process.env.PTY_WEB_AUTOSTART).toBe('1')
-    expect(process.env.PTY_WEB_PORT).toBe('5678')
-    expect(process.env.PTY_WEB_HOSTNAME).toBe('127.0.0.1')
-    expect(seen).toEqual([{ stateDir: '/tmp/pty-state', allowStart: true }])
+    // The daemon reads these from its own environment. They travel with the connect
+    // call, not through `process.env`: a client that writes its environment leaks
+    // the values into every later child, and a daemon started by another client
+    // never sees them.
+    expect(seen).toEqual([
+      {
+        stateDir: '/tmp/pty-state',
+        allowStart: true,
+        env: {
+          PTY_IDLE_TIMEOUT_MS: '1234',
+          PTY_WEB_AUTOSTART: '1',
+          PTY_WEB_PORT: '5678',
+          PTY_WEB_HOSTNAME: '127.0.0.1',
+        },
+      },
+    ])
+    expect(process.env.PTY_IDLE_TIMEOUT_MS).toBeUndefined()
+    expect(process.env.PTY_WEB_AUTOSTART).toBeUndefined()
+    expect(process.env.PTY_WEB_PORT).toBeUndefined()
+    expect(process.env.PTY_WEB_HOSTNAME).toBeUndefined()
   })
 
-  it('leaves the web environment alone when the plugin will not autostart', async () => {
-    await enableDaemonFromOptions({}, async () => {})
+  it('leaves both environments alone when the plugin sets nothing', async () => {
+    const seen: unknown[] = []
+    await enableDaemonFromOptions({}, async (options) => {
+      seen.push(options)
+    })
 
+    expect(seen).toEqual([{ stateDir: undefined, allowStart: true, env: {} }])
     expect(process.env.PTY_WEB_AUTOSTART).toBeUndefined()
     expect(process.env.PTY_WEB_PORT).toBeUndefined()
     expect(process.env.PTY_WEB_HOSTNAME).toBeUndefined()
     expect(process.env.PTY_IDLE_TIMEOUT_MS).toBeUndefined()
   })
 
-  // `never` is the one option whose whole meaning is "do not create machine state": a
-  // fallback to in-process would make a second session owner beside a daemon that may
-  // still appear, which is exactly what the option exists to prevent.
-  it('refuses instead of falling back when daemonStart is never', async () => {
-    const failure = new Error('no daemon and none may be started')
-
+  // There is no in-process fallback: a second session owner beside a daemon that may
+  // still appear is exactly what daemon-only exists to prevent.
+  it('refuses instead of degrading when daemonStart is never', async () => {
     const run = enableDaemonFromOptions({ daemonStart: 'never' }, async (options) => {
       expect(options?.allowStart).toBe(false)
-      throw failure
+      throw new Error('no daemon and none may be started')
     })
 
-    await expect(run).rejects.toThrow('no daemon and none may be started')
+    await expect(run).rejects.toThrow(/no daemon and none may be started/)
+    await expect(run).rejects.toThrow(/daemonStart is "never"/)
+    await expect(run).rejects.toThrow(/agentterm-admin daemon start/)
+    await expect(run).rejects.toThrow(/agentterm-admin doctor/)
   })
 
-  it('warns and stays in process when the daemon cannot be reached', async () => {
-    await expect(
-      enableDaemonFromOptions({}, async () => {
-        throw new Error('socket refused')
+  it('fails an unstartable daemon with the same advice instead of swallowing it', async () => {
+    const run = enableDaemonFromOptions({}, async () => {
+      throw new Error('socket refused')
+    })
+
+    await expect(run).rejects.toThrow(/socket refused/)
+    await expect(run).rejects.toThrow(/agentterm-admin daemon start/)
+    await expect(run).rejects.toThrow(/agentterm-admin doctor/)
+  })
+})
+
+describe('the daemon requirement in plugin setup', () => {
+  it('fails the setup when daemonStart is never and nothing answers, naming the command', async () => {
+    const { project, cleanup } = isolatedRuntime()
+    // No double: this is the real client meeting a runtime dir that has no socket.
+    setPtyClient(null)
+    try {
+      const run = Plugin.setup({
+        options: { daemonStart: 'never' },
+        location: { directory: project },
       })
-    ).resolves.toBeUndefined()
+
+      await expect(run).rejects.toThrow(/agentterm-admin daemon start/)
+      await expect(run).rejects.toThrow(/daemonStart is "never"/)
+      await expect(run).rejects.toThrow(/agentterm-admin doctor/)
+    } finally {
+      setPtyClient(null)
+      cleanup()
+    }
+  })
+
+  it('connects through the daemon before anything is registered', async () => {
+    let connected = false
+    setPtyClient(
+      fakeDaemon({
+        connect: async () => {
+          connected = true
+        },
+      })
+    )
+    const registered: string[] = []
+
+    await Plugin.setup({
+      options: {},
+      tool: {
+        transform: async () => {
+          registered.push('tool')
+        },
+      },
+    })
+
+    // The connection comes first, so a host that cannot reach a daemon registers
+    // nothing - and the tools that do get registered resolve to the daemon.
+    expect(connected).toBe(true)
+    expect(getPtyManager()).toBeInstanceOf(PtyClient)
+    expect(registered).toEqual(['tool'])
   })
 })
 
 describe('openWebInterface', () => {
   it('opens the pairing URL and returns only the origin', async () => {
     const { project, cleanup } = isolatedRuntime()
+    const server = await serving(project)
     try {
       const opened: string[] = []
       const origin = await openWebInterface(
@@ -139,18 +222,26 @@ describe('openWebInterface', () => {
       const active = getActiveServer()
       if (active === null) throw new Error('expected a running web server')
       expect(origin).toBe(active.origin)
-      expect(origin.startsWith('http://127.0.0.1:')).toBe(true)
+      expect(origin).toBe(server.origin)
       expect(opened[0]?.startsWith(`${origin}/#token=`)).toBe(true)
     } finally {
+      server[Symbol.dispose]()
       cleanup()
     }
   })
 
   it('propagates a server start failure and opens nothing', async () => {
     const opened: string[] = []
+    // The daemon refuses the bind, which is what a non-loopback hostname without
+    // `PTY_WEB_ALLOW_REMOTE` produces on the other side of the socket.
+    setPtyClient(
+      fakeDaemon({
+        webStart: async () => {
+          throw new Error('refusing to bind 0.0.0.0: the interface is loopback only')
+        },
+      })
+    )
 
-    // A non-loopback bind is refused before anything binds, which is the cheapest real
-    // start failure: no network, no half-started server, no origin record.
     await expect(
       openWebInterface({ hostname: '0.0.0.0' }, (target) => {
         opened.push(target)
@@ -192,6 +283,7 @@ describe('the webOpen RPC handler', () => {
 
   it('answers with the origin and never with the token', async () => {
     const { project, cleanup } = isolatedRuntime()
+    const server = await serving(project)
     const opened: string[] = []
     const spy = spyOn(openModule, 'default').mockImplementation((async (target: string) => {
       opened.push(target)
@@ -213,6 +305,7 @@ describe('the webOpen RPC handler', () => {
       expect(opened[0]).toContain('#token=pty_')
     } finally {
       spy.mockRestore()
+      server[Symbol.dispose]()
       cleanup()
     }
   })

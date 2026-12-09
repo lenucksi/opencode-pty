@@ -1,9 +1,11 @@
-import { describe, expect, it, mock } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
 
+import { setPtyClient } from '../src/plugin/pty/manager.ts'
 import type { PtyLogger } from '../src/plugin/pty/plugin-log.ts'
 import { Plugin } from '../src/v2/index.ts'
 import { PTY_USAGE_SKILL_ID, registerUsageSkill } from '../src/v2/skill.ts'
 import type { PluginContextV2, SkillDraft, SkillEditorEntryV2 } from '../src/v2/types.ts'
+import { fakeDaemon } from './utils.ts'
 
 /**
  * The host disables a plugin whose transform throws. Our skill registration once
@@ -56,6 +58,16 @@ describe('registerUsageSkill', () => {
 })
 
 describe('Plugin.setup transform isolation', () => {
+  // Setup connects to the daemon before any registration, and a test process has no
+  // daemon to reach: the double is what keeps these cases about transform isolation.
+  beforeEach(() => {
+    setPtyClient(fakeDaemon())
+  })
+
+  afterEach(() => {
+    setPtyClient(null)
+  })
+
   it('stays alive when a transform throws', async () => {
     const ctx: PluginContextV2 = {
       options: {},

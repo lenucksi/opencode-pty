@@ -291,7 +291,6 @@ async function main(argv: readonly string[]): Promise<number> {
     const env = buildRunEnv({ workspace })
     // The only switch the daemon needs: the plugin reads this before it decides whether
     // to connect at all, and it leaves the config shape alone.
-    env.PTY_DAEMON = '1'
 
     if (args.dryRun) {
       write(`workspace: ${workspace.root}\nmodel: (dry run, none)\n\n`)

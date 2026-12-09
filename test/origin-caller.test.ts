@@ -3,17 +3,21 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { originsForProject, runtimeDir } from '../src/shared/runtime.ts'
+import { setPtyClient } from '../src/plugin/pty/manager.ts'
 import { getOrCreateServer, stopActiveServer } from '../src/v2/commands.ts'
+import { fakeDaemon } from './utils.ts'
 
 /**
- * The caller side of the origin record.
+ * The caller side of the web server: what the plugin asks the daemon for.
  *
- * The server publishes itself; that is only half of it. What makes the record
- * findable is the project key, and that comes from the plugin context - so a
- * server that starts with no directory publishes an address nobody can look up.
- * This is the part the upstream tests do not reach: they construct a server with
- * a directory by hand.
+ * The server publishes itself, and the record it writes is keyed on the project
+ * directory - but that key comes from the plugin context, so the plugin has to
+ * pass it on every start. This is the part the server's own tests do not reach:
+ * they construct a server with a directory by hand.
+ *
+ * Since the daemon owns the server, "what the plugin asks for" is the whole of
+ * the caller's job; that a server asked with a directory writes a findable
+ * record is the server's own test.
  */
 
 let dir: string
@@ -30,73 +34,72 @@ beforeEach(() => {
 
 afterEach(() => {
   stopActiveServer()
+  setPtyClient(null)
   delete process.env.PTY_RUNTIME_DIR
   rmSync(dir, { recursive: true, force: true })
   rmSync(project, { recursive: true, force: true })
 })
 
-describe('the V2 server start publishes a findable origin', () => {
-  test('a project directory reaches the record, so a TUI can look it up', async () => {
+/** A daemon double that records what it was asked to start. */
+function daemonAsking(answers: string[] = ['http://127.0.0.1:4321']) {
+  const asked: Array<{ directory?: string }> = []
+  setPtyClient(
+    fakeDaemon({
+      webStart: async (options?: { directory?: string }) => {
+        asked.push(options ?? {})
+        return answers[asked.length - 1] ?? answers[answers.length - 1]
+      },
+    })
+  )
+  return asked
+}
+
+describe('the V2 server start asks the daemon for the project directory', () => {
+  test('the project directory travels with the start, so a TUI can look it up', async () => {
+    const asked = daemonAsking()
     const server = await getOrCreateServer({ directory: project })
 
-    const records = originsForProject(project)
-    expect(records).toHaveLength(1)
-    expect(records[0]?.port).toBe(server.port)
-    // The directory the record is keyed on, not a temp path that happens to
-    // match: the key is what a reader computes from its own session.
-    expect(records[0]?.directory).toBe(project)
-    expect(records[0]?.startedAt).toBeGreaterThan(0)
+    expect(asked).toHaveLength(1)
+    expect(asked[0]?.directory).toBe(project)
+    // The answer is the daemon's, not a locally invented address.
+    expect(server.origin).toBe('http://127.0.0.1:4321')
+    expect(server.port).toBe(4321)
   })
 
-  test('a server without a project path publishes no record at all', async () => {
-    // Measured, and the reason is not "lookup fails": nothing is written. An
-    // unkeyed record could not be attributed to an instance, and /api/server
-    // reports no project either - so a probed candidate could not be told from
-    // another instance's. Invisibility is the honest outcome, and it is why the
-    // V2 call site has to pass ctx.location.
+  test('a call with no project path still asks, and passes no directory', async () => {
+    const asked = daemonAsking()
     const server = await getOrCreateServer({ hostname: '127.0.0.1' })
-    expect(server.port).toBeGreaterThan(0)
 
-    const { readOrigins } = await import('../src/shared/runtime.ts')
-    expect(originsForProject(project)).toEqual([])
-    expect(readOrigins().some((record) => record.port === server.port)).toBe(false)
+    expect(asked).toHaveLength(1)
+    expect(asked[0]?.directory).toBeUndefined()
+    expect(server.hostname).toBe('127.0.0.1')
   })
 
-  test('two servers for two projects are told apart', async () => {
+  test('two projects share one daemon server, so the second ask never happens', async () => {
     const other = realpathSync(mkdtempSync(join(tmpdir(), 'pty-project-b-')))
+    const asked = daemonAsking()
     try {
       const first = await getOrCreateServer({ directory: project })
-      // A second, independent server - the first is cached by getOrCreateServer,
-      // so this uses createServer directly to get a real second record.
-      const { PTYServer } = await import('../src/web/server/server.ts')
-      const second = await PTYServer.createServer({ directory: other })
-      try {
-        const firstPort = first.port
-        const secondPort = second.server.port
-        if (firstPort === undefined || secondPort === undefined) {
-          throw new Error('a bound server reported no port')
-        }
-        expect(originsForProject(project).map((r) => r.port)).toContain(firstPort)
-        expect(originsForProject(other).map((r) => r.port)).toContain(secondPort)
-        // The machine may have leftovers from other tests, but never one record
-        // answering to two projects.
-        expect(originsForProject(project)).toHaveLength(1)
-        expect(originsForProject(other)).toHaveLength(1)
-      } finally {
-        second[Symbol.dispose]()
-      }
+      const second = await getOrCreateServer({ directory: other })
+
+      // One daemon owns one web server: a second project adopts the running one
+      // instead of binding another port (the four-server incident, in a test).
+      expect(asked).toHaveLength(1)
+      expect(second.origin).toBe(first.origin)
     } finally {
       rmSync(other, { recursive: true, force: true })
     }
   })
 
-  test('disposing the server removes its record, so the directory cannot grow', async () => {
+  test('dropping the cached surface does not stop the daemon server', async () => {
+    const asked = daemonAsking()
     await getOrCreateServer({ directory: project })
-    expect(originsForProject(project)).toHaveLength(1)
 
     stopActiveServer()
+    await getOrCreateServer({ directory: project })
 
-    expect(originsForProject(project)).toEqual([])
-    expect(runtimeDir()).toBe(dir)
+    // The daemon keeps serving; the plugin only forgets where it asked. A second
+    // ask is cheap and returns the same server the daemon already runs.
+    expect(asked).toHaveLength(2)
   })
 })

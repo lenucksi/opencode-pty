@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **The daemon is the only PTY owner.** The in-process mode is gone: every session
+  is created, owned and executed by the daemon, and the plugin, the MCP route,
+  `agentterm web` and the admin CLI are its clients over the Unix socket. The
+  `daemon` plugin option and the `PTY_DAEMON` environment variable are removed
+  (they are ignored, not honoured) — remove them from configurations and scripts.
+  A host that can neither reach nor start a daemon now fails plugin setup with the
+  socket path, the `agentterm-admin daemon start` command and a pointer to
+  `agentterm-admin doctor`, instead of serving sessions that die with the host;
+  `daemonStart: "never"` keeps failing when nothing is listening. One consequence
+  worth knowing: a session no longer belongs to the host that started it, so
+  `agentterm-admin daemon stop` (or `restart`) ends it and a host restart does not.
+  See [`docs/upgrade.md`](docs/upgrade.md).
+
+### Fixed
+
+- A V2 host's exit notifier is installed on the connection the tool calls use. It
+  used to be set on the in-process manager before the daemon client was connected,
+  so with the daemon the `<pty_exited>` notice had nowhere to arrive.
+
 ## [1.4.0] - 2026-12-08
 
 ### Security

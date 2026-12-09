@@ -450,6 +450,15 @@ export async function startDaemon(options: {
   readonly stateDir: string
   readonly lockPath: string
   readonly timeoutMs: number
+  /**
+   * Extra environment for the daemon process.
+   *
+   * The plugin's web-autostart options (and the idle timeout) reach the daemon
+   * through here instead of `process.env`: a client that mutates its own
+   * environment leaks those values into every later child and into tests, and a
+   * daemon started by another client never sees them anyway.
+   */
+  readonly env?: Record<string, string | undefined>
 }): Promise<void> {
   // The lock lives beside the socket, and the lock cannot be taken in a directory
   // that does not exist yet. On a machine where the daemon has never run, that
@@ -522,6 +531,7 @@ async function spawnDaemon(options: {
   readonly socketPath: string
   readonly stateDir: string
   readonly timeoutMs: number
+  readonly env?: Record<string, string | undefined>
 }): Promise<void> {
   const { socketPath, stateDir } = options
   const logPath = daemonLogPath()
@@ -537,10 +547,11 @@ async function spawnDaemon(options: {
       stdout: logFd,
       stderr: logFd,
       detached: process.platform !== 'linux',
-      // The environment the client HAS, passed on: a child does not inherit a
-      // runtime change to `process.env`, and the daemon logs where the client
-      // says it logs - the two have to agree on that path.
-      env: { ...process.env },
+      // The environment the client HAS, plus the daemon-only values this client
+      // was given: a child does not inherit a runtime change to `process.env`,
+      // and the daemon logs where the client says it logs - the two have to agree
+      // on that path.
+      env: { ...process.env, ...options.env },
     })
     child.unref()
   } finally {

@@ -118,9 +118,9 @@ export const PtyServerRpc = Rpc.define({
     /**
      * Which process is the daemon, for a surface that shows it.
      *
-     * `0` is "there is no daemon", not an error: the PTY service runs in-process
-     * when nobody asked for a daemon, so a machine without one is a working
-     * machine. The line that shows the pid says nothing rather than "not running".
+     * `0` is "there is no daemon answering this connection", not an error: a surface
+     * that asked during a roll gets an answer rather than a failure. The line that
+     * shows the pid says nothing rather than "not running".
      */
     daemonStatus: {
       input: { type: 'object', properties: {}, additionalProperties: false },
@@ -238,9 +238,10 @@ export function daemonRestartFromData(data: unknown): DaemonRestart | null {
 /**
  * Which daemon the server reports, or null when it does not say.
  *
- * A pid of `0` is the server's way of saying "nobody runs one" - the PTY service
- * works in-process - so it is an answer, not a failure, and the surface that asked
- * draws a line without a pid rather than claiming there is no service.
+ * A pid of `0` is the server's way of saying "no daemon answers this connection" -
+ * a roll, or a client that lost its socket - so it is an answer, not a failure, and
+ * the surface that asked draws a line without a pid rather than claiming there is
+ * no service.
  */
 export function daemonStatusFromData(data: unknown): number | null {
   if (typeof data !== 'object' || data === null) return null

@@ -1,41 +1,31 @@
 # PTY Daemon
 
 The PTY daemon (`opencode-ptyd`) runs as a separate process that owns all PTY
-sessions. When enabled, sessions survive opencode server restarts — the plugin
-becomes an IPC client over a Unix socket.
+sessions and runs every command in them. It is not an option: the plugin, the MCP
+route and `agentterm web` are IPC clients over a Unix socket, and there is no
+in-process mode to fall back to.
 
 ## Why
 
-Without the daemon, every PTY session dies when opencode restarts. The daemon
-keeps sessions alive across restarts, so a dev server you started in one
-opencode session is still running when you open a new one.
+Every PTY session lives in the daemon, so it survives opencode server restarts: a
+dev server you started in one opencode session is still running when you open a
+new one. One process owning them also means one web server and one archive, not
+one of each per plugin instance.
 
-## Enabling
+## Starting
 
-### Option 1: Plugin option
-
-```json
-{
-  "$schema": "https://opencode.ai/config.json",
-  "plugins": [{ "package": "@lenucksi/agentterm", "options": { "daemon": true } }]
-}
-```
-
-### Option 2: Environment variable
-
-```bash
-PTY_DAEMON=1 opencode
-```
-
-If the daemon cannot be reached, the plugin logs the failure and falls back to an
-in-process manager — unless `daemonStart` is `never`, which fails the tool call
-instead (see below).
-
-### Option 3: Start it yourself
+The plugin starts a daemon when none answers (`daemonStart: "auto"`, the default).
+Starting it yourself is the same thing without the wait:
 
 ```bash
 agentterm-admin daemon start
 ```
+
+A host that cannot reach a daemon — and cannot start one — fails plugin setup with
+the socket path, the `agentterm-admin daemon start` command and a pointer to
+`agentterm-admin doctor`. It does not degrade to an in-process manager: a second
+PTY owner beside a daemon that may still appear is the failure this design
+removes.
 
 The daemon is not a separate program: it re-enters the same binary with
 `--daemon` (a compiled build), or from a source checkout:
@@ -53,9 +43,9 @@ There is also no `socketPath` plugin option. A client that must use a different
 socket says so on the command line (`--socket PATH`); the plugin always uses the
 default socket below.
 
-`daemonStart: "never"` disables the implicit start: a tool call then fails with
-the socket path and the `agentterm-admin daemon start` command instead of
-inventing a daemon. The default is `auto`.
+`daemonStart: "never"` disables the implicit start: the setup then fails with the
+socket path and the `agentterm-admin daemon start` command instead of inventing a
+daemon. The default is `auto`.
 
 ## Daemon lifecycle commands
 
@@ -117,14 +107,11 @@ archive and therefore a different daemon.
 
 ### Web UI ownership
 
-In daemon mode the daemon owns the one web server. The plugin, the MCP route and
+The daemon owns the one web server. The plugin, the MCP route and
 `agentterm web` ask it for the URL instead of each starting their own, so there
 is one port and one origin record rather than one per OpenCode location.
 `agentterm web` prints that address and stays a thin client; it never binds a
 second port against the same sessions.
-
-Without a daemon (the default) the plugin serves the interface in-process, as it
-always did.
 
 ## Socket location
 
@@ -233,10 +220,12 @@ agentterm-admin daemon stop
 
 ## Limitations
 
-- Opt-in only (default: in-process, sessions don't survive restarts)
-- Web UI and TUI panel work in daemon mode but use the daemon's session list
-- Exit notifications require the daemon to have a notifier configured (automatic in daemon mode)
-- Sessions are not shared across reboots (in-memory daemon state is lost)
+- The daemon must be reachable: a host that can neither reach nor start one fails
+  the plugin setup instead of running sessions that would die with it.
+- The web UI and the TUI panel read the daemon's session list; they have no view of
+  anything else.
+- Exit notifications require the daemon to have a notifier configured (automatic).
+- Sessions are not shared across reboots (in-memory daemon state is lost).
 - The web API requires the per-server capability token (0600 origin record, or
   the pairing URL). It does not stop a same-UID process or root. Keep the UI on
   loopback and do not share the pairing URL.

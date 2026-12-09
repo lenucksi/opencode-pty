@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'bun:test'
 import net from 'node:net'
+import { setPtyClient } from '../src/plugin/pty/manager.ts'
 import { getActiveServer, Plugin, stopActiveServer } from '../src/v2/index.ts'
 import type { PluginContextV2 } from '../src/v2/types.ts'
 import {
@@ -9,6 +10,7 @@ import {
   portCandidates,
   resolveWebPort,
 } from '../src/web/server/server.ts'
+import { fakeDaemon } from './utils.ts'
 
 /**
  * Learn a free port reliably: bind a short-lived listener on port 0, read the
@@ -177,11 +179,20 @@ describe('Port fallback binding', () => {
 describe('V2 plugin setup resilience', () => {
   afterEach(() => {
     stopActiveServer()
+    setPtyClient(null)
   })
 
-  it('does not throw when autostart is enabled and the configured port is taken', async () => {
-    const port = await findFreePort()
-    const blocker = Bun.serve({ port, hostname: '127.0.0.1', fetch: () => new Response('busy') })
+  it('does not throw when the daemon cannot start a web server', async () => {
+    // The daemon owns the web server now, so a busy port is its problem; what the
+    // plugin still owes a host is a setup that resolves, with a warning naming the
+    // failure, instead of a plugin the host disables.
+    setPtyClient(
+      fakeDaemon({
+        webStart: async () => {
+          throw new Error('address already in use: 127.0.0.1:4321')
+        },
+      })
+    )
 
     const warnings: unknown[] = []
     const originalWarn = console.warn
@@ -190,25 +201,17 @@ describe('V2 plugin setup resilience', () => {
     }
     try {
       const ctx: PluginContextV2 = {
-        options: { autostart: true, port, hostname: '127.0.0.1' },
+        options: { autostart: true, port: 4321, hostname: '127.0.0.1' },
       }
 
-      // Must resolve — setup must not throw on a busy configured port.
       const result = await Plugin.setup(ctx)
       expect(result).toBeUndefined()
     } finally {
       console.warn = originalWarn
-      blocker.stop(true)
     }
 
-    // The server came up on a fallback port and the warning was logged.
-    const active = getActiveServer()
-    expect(active).not.toBeNull()
-    expect(active?.port).not.toBe(port)
+    expect(getActiveServer()).toBeNull()
     expect(warnings.some((args) => String(args).includes('in use'))).toBe(true)
-
-    const health = await fetch(`http://127.0.0.1:${active?.port}/health`)
-    expect(health.status).toBe(200)
   })
 })
 

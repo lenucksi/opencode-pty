@@ -41,7 +41,7 @@ In the app's command palette, under the **View** group:
 | Source       | [`src/gui/entry.ts`](../src/gui/entry.ts)             |
 
 It calls this plugin's own RPC method `webPairTicket` (`src/v2/rpc.ts:60-79`), which the
-server half answers with `pairTicketUrl(...)` (`src/v2/commands.ts:109-138`):
+server half answers with `pairTicketUrl(...)` (`src/v2/commands.ts:120-142`):
 
 1. The half that owns the server starts the web interface, or reuses the one already
    running — the same single server the `/pty web` command and `agentterm-web` use.
@@ -52,7 +52,7 @@ server half answers with `pairTicketUrl(...)` (`src/v2/commands.ts:109-138`):
    has one (see below), the system browser otherwise.
 
 A second click reuses the running server rather than starting another
-(`src/v2/commands.ts:30-37`). A failure — for example an older daemon that cannot answer —
+(`src/v2/commands.ts:48-67`). A failure — for example an older daemon that cannot answer —
 is an error toast with the server's message, and no page opens.
 
 ## In-app pane, with a system-browser fallback

@@ -613,27 +613,32 @@ export function setManagerNotifier(notifier: SessionNotifier | null): void {
   manager.setNotifier(notifier)
 }
 
-// Daemon mode: the plugin can delegate to a daemon process over IPC.
+// The daemon is the only PTY owner: every tool call goes to it over IPC below.
 import { defaultSocketPath, socketAnswers } from '../../client/daemon-start.ts'
 import { isProcessAlive, PtyClient, sharedDaemonPid } from '../../client/pty-client.ts'
 
 let _ptyClient: PtyClient | null = null
-let _daemonMode = false
 
-export function enableDaemonMode(
-  options: {
-    socketPath?: string
-    stateDir?: string
-    daemonBin?: string
-    allowStart?: boolean
-  } = {}
-): void {
-  _ptyClient = new PtyClient(options)
-  _daemonMode = true
+/**
+ * Install the process-wide client.
+ *
+ * `connectToDaemon` is the production path. This seam is for a caller that already
+ * holds a client — a harness, and the tests that must not spawn a daemon — so
+ * `getPtyManager()` answers from it instead of opening a second socket.
+ */
+export function setPtyClient(client: PtyClient | null): void {
+  _ptyClient = client
 }
 
+/**
+ * The surface tool calls and web handlers use.
+ *
+ * A connected client in every process that serves a conversation; the in-process
+ * manager remains reachable because it IS the daemon's implementation, and because a
+ * test that drives `PTYServer` directly needs it.
+ */
 export function getPtyManager(): PTYManager | PtyClient {
-  return _daemonMode && _ptyClient ? _ptyClient : manager
+  return _ptyClient ?? manager
 }
 
 export async function connectToDaemon(
@@ -642,15 +647,15 @@ export async function connectToDaemon(
     stateDir?: string
     daemonBin?: string
     allowStart?: boolean
+    /** Environment a daemon started by this client should carry. */
+    env?: Record<string, string | undefined>
   } = {}
 ): Promise<void> {
-  if (!_ptyClient) {
-    _ptyClient = new PtyClient(options)
-  }
-  await _ptyClient.connect()
-  _ptyClient.startHeartbeat()
-  _daemonMode = true
-  await reportProtocolVersion(_ptyClient)
+  const client = _ptyClient ?? new PtyClient(options)
+  _ptyClient = client
+  await client.connect()
+  client.startHeartbeat()
+  await reportProtocolVersion(client)
 }
 
 /**
@@ -683,32 +688,31 @@ async function reportProtocolVersion(client: PtyClient): Promise<void> {
 }
 
 /**
- * Stop the daemon and start a fresh one.
- *
- * The daemon belongs to the machine, not to one opencode instance: every instance
- * on it talks to the same socket, and the command that rolls it is the user's. So
- * an instance that does not use the daemon can still roll it - but only if there IS
- * one, because a restart must not start what is not there.
- */
-/**
  * Which process is the daemon, or null when nobody runs one.
  *
  * The daemon's own answer when this instance talks to one: the pid file only
  * guesses, and a file left behind by a daemon that died names a process that is
- * gone. An instance that does not use the daemon still shares the machine with
- * one, so the file is read - but only a live process counts.
+ * gone. The file is still read when nothing is connected, but only a live process
+ * counts.
  */
 export async function daemonPid(): Promise<number | null> {
-  if (_daemonMode && _ptyClient) return _ptyClient.daemonPid()
+  if (_ptyClient) return _ptyClient.daemonPid()
   const pid = sharedDaemonPid()
   return pid !== null && isProcessAlive(pid) ? pid : null
 }
 
+/**
+ * Stop the daemon and start a fresh one.
+ *
+ * The daemon belongs to the machine: every instance talks to the same socket, so a
+ * restart is machine-wide. A machine without one has nothing to restart, and a
+ * restart must not start what is not there.
+ */
 export async function restartDaemon(origin: AuditOrigin = toolOrigin()): Promise<{
   oldPid: number | null
   newPid: number | null
 }> {
-  if (_daemonMode && _ptyClient) return _ptyClient.restartDaemon(origin)
+  if (_ptyClient) return _ptyClient.restartDaemon(origin)
   const pid = sharedDaemonPid()
   // A pid file naming a dead process is not a daemon to restart. Without the
   // socket check, `restart` silently starts one and calls that a restart.

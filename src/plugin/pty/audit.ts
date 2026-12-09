@@ -3,7 +3,8 @@
  *
  * This is a **local, best-effort trail, not a tamper-evident log**. It lives in a
  * 0600 file the same user can rewrite; it is written where the mutation is
- * decided (the manager, so the daemon owns it in daemon mode) and a write failure
+ * decided (the manager, which is the daemon's, so the owning process writes it)
+ * and a write failure
  * is logged and swallowed - an action must never fail because its record could
  * not be written.
  *

@@ -1,4 +1,7 @@
 import { OpencodeClient } from '@opencode-ai/sdk'
+import type { SessionNotifier } from '../src/adapters/types.ts'
+import { PtyClient } from '../src/client/pty-client.ts'
+import { PROTOCOL_VERSION } from '../src/daemon/protocol.ts'
 import { initManager, manager } from '../src/plugin/pty/manager'
 import { PolicyAuthorizer } from '../src/plugin/pty/policy-authorizer.ts'
 import {
@@ -278,4 +281,66 @@ export class ManagedTestServer implements Disposable {
     rawOutputCallbacks.length = 0
     sessionRemovedCallbacks.length = 0
   }
+}
+
+/**
+ * A daemon client double for the plugin paths that no longer have an in-process option.
+ *
+ * The object carries the real prototype, so `instanceof PtyClient` holds. Every call the
+ * plugin setup makes is stubbed here; anything else fails loudly with the method name
+ * rather than reaching a socket, which is what keeps a test from spawning a daemon.
+ * Tests install it with `setPtyClient`.
+ */
+export function fakeDaemon(overrides: Record<string, unknown> = {}): PtyClient {
+  const client = Object.create(PtyClient.prototype) as PtyClient
+  let notifier: SessionNotifier | null = null
+  Object.assign(client, {
+    request: async (method: string) => {
+      throw new Error(`unexpected daemon request in a test: ${method}`)
+    },
+    connect: async () => {},
+    disconnect: () => {},
+    startHeartbeat: () => {},
+    ping: async () => ({
+      pong: true,
+      generation: 'fake-generation',
+      protocolVersion: PROTOCOL_VERSION,
+    }),
+    loadPersistedSessions: async () => [],
+    getSessionStore: async () => ({ updateRetention: async () => [] }),
+    webStart: async () => 'http://127.0.0.1:4321',
+    webTicket: async () => null,
+    webPublishNotice: async () => {},
+    daemonPid: async () => null,
+    restartDaemon: async () => ({ oldPid: null, newPid: null }),
+    setNotifier: (next: SessionNotifier | null) => {
+      notifier = next
+    },
+    getNotifier: () => notifier,
+    ...overrides,
+  })
+  return client
+}
+
+/** A client whose daemon's web server is a real `PTYServer` in this process. */
+export function daemonServing(server: PTYServer): PtyClient {
+  const client = fakeDaemon({
+    webStart: async () => server.origin,
+    webTicket: async () => server.mintTicket(),
+    webPublishNotice: async (notice: unknown) =>
+      server.publishNotice(notice as Parameters<PTYServer['publishNotice']>[0]),
+    // The plugin applies retention through this, and the routes read it: the manager's
+    // own store is the one the in-process manager wrote to.
+    getSessionStore: async () => manager.getSessionStore(),
+  })
+  // Everything the double does not answer itself - the routes the real server serves -
+  // is answered by the in-process manager, which is what a daemon process would use.
+  // One process hosting both is a test arrangement, not a second owner.
+  return new Proxy(client, {
+    get(target, property, receiver) {
+      if (Object.hasOwn(target, property)) return Reflect.get(target, property, receiver)
+      const fromManager = (manager as unknown as Record<string | symbol, unknown>)[property]
+      return typeof fromManager === 'function' ? fromManager.bind(manager) : fromManager
+    },
+  })
 }

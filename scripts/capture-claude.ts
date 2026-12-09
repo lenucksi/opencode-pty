@@ -235,7 +235,7 @@ async function main(): Promise<void> {
       cwd: ROOT,
       env: {
         ...env,
-        PTY_DAEMON: '1',
+        DEMO_USE_DAEMON: '1',
         NODE_ENV: 'test',
         DEMO_PORT_FILE: PORT_FILE,
         DEMO_PROJECT_DIR: PROJECT_DIR,

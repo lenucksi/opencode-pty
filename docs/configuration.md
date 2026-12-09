@@ -15,7 +15,6 @@
 | `PTY_WEB_AUTOSTART`           | unset                                                  | `1` lets the daemon start the web UI itself at daemon start                                                                                                                                             |
 | `PTY_OUTPUT_FILTER`           | `strip`                                                | `off`, `warn`, `strip` or `reject` for display filters (MCP route)                                                                                                                                      |
 | `PTY_PERMISSION`              | unset                                                  | Permission rules as a JSON array in the MCP server's env block, for a harness with no OpenCode config (see [`mcp.md`](mcp.md))                                                                          |
-| `PTY_DAEMON`                  | unset                                                  | `1` is the same as the `daemon: true` plugin option                                                                                                                                                     |
 | `PTY_IDLE_TIMEOUT_MS`         | `7200000`                                              | Daemon idle exit (2 h), only with no clients and no running sessions                                                                                                                                    |
 | `PTY_RUNTIME_DIR`             | `$XDG_RUNTIME_DIR/opencode-pty` or `/tmp/opencode-pty` | The opencode-pty directory itself: it holds the per-project origin records a TUI reads to find a server, and the daemon socket (`ptyd.sock`). `--socket PATH` still wins over it.                       |
 | `PTY_DAEMON_SELF`             | unset                                                  | `1` makes the daemon re-enter this same binary with `--daemon` instead of spawning the sibling `daemon/index.js` (`.ts` in a source checkout). A compiled binary sets it itself; do not set it by hand. |
@@ -24,16 +23,19 @@
 
 ### Daemon options
 
-| Plugin option       | Default       | Description                                                                                                                                                               |
-| ------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `daemon`            | `false`       | Delegate sessions to the shared daemon.                                                                                                                                   |
-| `daemonStart`       | `auto`        | `auto` starts a missing daemon; `never` makes a tool call fail with the socket path and the `agentterm-admin daemon start` command instead of creating machine state.     |
-| `idleTimeoutMs`     | `7200000`     | Idle exit for a daemon with no clients and no running sessions. A daemon with a live session never exits on idle.                                                         |
-| `stateDir`          | sessions root | Archive the daemon owns.                                                                                                                                                  |
-| `port` / `hostname` | `0` / `::1`   | The one web server the daemon starts — on demand (`/pty url`, `agentterm web`) or at daemon start when `autostart` is set.                                                |
-| `autostart`         | `false`       | Start the web server at startup: the daemon's one when a daemon is used (`PTY_WEB_AUTOSTART`), the plugin's own otherwise. Without it the server starts on first request. |
-| `outputFiltering`   | `strip`       | Display-filter mode; see below.                                                                                                                                           |
-| `retention`         | see below     | Partial `RetentionPolicy` for the archive; omitted fields keep their default.                                                                                             |
+The daemon owns every PTY session and runs every command: there is no in-process
+mode. A host that cannot reach one fails plugin setup with the socket path and the
+commands below, rather than serving sessions that would die with the host.
+
+| Plugin option       | Default       | Description                                                                                                                                                    |
+| ------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `daemonStart`       | `auto`        | `auto` starts a missing daemon; `never` fails the setup with the socket path and the `agentterm-admin daemon start` command instead of creating machine state. |
+| `idleTimeoutMs`     | `7200000`     | Idle exit for a daemon with no clients and no running sessions. A daemon with a live session never exits on idle.                                              |
+| `stateDir`          | sessions root | Archive the daemon owns.                                                                                                                                       |
+| `port` / `hostname` | `0` / `::1`   | The one web server the daemon starts — on demand (`/pty url`, `agentterm web`) or at daemon start when `autostart` is set.                                     |
+| `autostart`         | `false`       | Start the daemon's web server at daemon start (`PTY_WEB_AUTOSTART`). Without it the server starts on first request.                                            |
+| `outputFiltering`   | `strip`       | Display-filter mode; see below.                                                                                                                                |
+| `retention`         | see below     | Partial `RetentionPolicy` for the archive; omitted fields keep their default.                                                                                  |
 
 There is no `socketPath` option. Lifecycle commands are
 `agentterm-admin daemon status|start|stop|restart|restart-all`; see

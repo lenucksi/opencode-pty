@@ -3,12 +3,15 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { setPtyClient } from '../src/plugin/pty/manager.ts'
 import { OriginClaim } from '../src/shared/notice.ts'
 import { getOrCreateServer, stopActiveServer } from '../src/v2/commands.ts'
 import { Plugin } from '../src/v2/index.ts'
 import { notifyUser, setNoticeEmitter } from '../src/v2/rpc.ts'
 import type { PluginContextV2 } from '../src/v2/types.ts'
 import type { WSMessageServer, WSMessageServerNotice } from '../src/web/shared/types.ts'
+import { PTYServer } from '../src/web/server/server.ts'
+import { daemonServing } from './utils.ts'
 
 /**
  * The notices, from the half that makes them to the page that shows them.
@@ -52,6 +55,7 @@ async function until(check: () => boolean, messages: WSMessageServer[]): Promise
 describe('notices reach the page', () => {
   let previousRuntimeDir: string | undefined
   let runtimeDir: string
+  const servers: PTYServer[] = []
 
   beforeEach(() => {
     // The daemon is shared per machine, and the notice test must not depend on
@@ -64,12 +68,25 @@ describe('notices reach the page', () => {
   afterEach(async () => {
     setNoticeEmitter(null)
     stopActiveServer()
+    for (const server of servers.splice(0)) server[Symbol.dispose]()
+    setPtyClient(null)
     if (previousRuntimeDir === undefined) delete process.env.XDG_RUNTIME_DIR
     else process.env.XDG_RUNTIME_DIR = previousRuntimeDir
     rmSync(runtimeDir, { recursive: true, force: true })
   })
 
+  /**
+   * A daemon whose web server is real, so the page below is a real page on a real
+   * socket. The plugin asks the client for the URL, as it does in production.
+   */
+  async function servingDaemon(): Promise<void> {
+    const created = await PTYServer.createServer({ hostname: '127.0.0.1', port: 0 })
+    servers.push(created)
+    setPtyClient(daemonServing(created))
+  }
+
   it('carries a notice from the plugin half to every connected page', async () => {
+    await servingDaemon()
     const server = await getOrCreateServer()
     await installNoticeChannel()
 
@@ -100,6 +117,7 @@ describe('notices reach the page', () => {
   })
 
   it('sends a notice without a mark when nobody claimed the action', async () => {
+    await servingDaemon()
     const server = await getOrCreateServer()
     await installNoticeChannel()
 

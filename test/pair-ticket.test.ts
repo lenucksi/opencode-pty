@@ -5,6 +5,7 @@ import { join } from 'node:path'
 
 import { diagnose } from '../src/admin/doctor.ts'
 import { pairingTicketError, PtyClient } from '../src/client/pty-client.ts'
+import { setPtyClient } from '../src/plugin/pty/manager.ts'
 import { ptyLogPath } from '../src/plugin/pty/plugin-log.ts'
 import { TICKET_TTL_MS, TicketStore } from '../src/shared/token.ts'
 import {
@@ -20,6 +21,7 @@ import { routes } from '../src/web/shared/routes.ts'
 import { exchangePairTicket, parsePairTicket, setAuthToken } from '../src/web/shared/auth-token.ts'
 import { handlePairTicket } from '../src/web/server/handlers/pair.ts'
 import { PTYServer } from '../src/web/server/server.ts'
+import { daemonServing } from './utils.ts'
 
 /**
  * The one-shot pairing ticket.
@@ -48,6 +50,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const server of servers.splice(0)) server[Symbol.dispose]()
   stopActiveServer()
+  setPtyClient(null)
   setNoticeEmitter(null)
   delete process.env.PTY_RUNTIME_DIR
   delete process.env.XDG_STATE_HOME
@@ -213,6 +216,9 @@ describe('POST /api/pair', () => {
 async function registeredHandlers(
   notices: unknown[]
 ): Promise<Record<string, (input?: unknown, context?: unknown) => Promise<unknown>>> {
+  // The daemon owns the web server: a real one stands behind the client double, so the
+  // ticket links and the exchange below are the daemon's answer, not a local shortcut.
+  setPtyClient(daemonServing(await server()))
   const handlers: Record<string, (input?: unknown, context?: unknown) => Promise<unknown>> = {}
   const ctx: PluginContextV2 = {
     options: { hostname: '127.0.0.1' },

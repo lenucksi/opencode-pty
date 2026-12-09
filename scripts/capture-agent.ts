@@ -350,8 +350,8 @@ async function main(): Promise<void> {
   delete env.NO_COLOR
   env.TERM = 'xterm-256color'
   // Both the server and the opencode child attach to one daemon, so the session
-  // the model spawns lands in the sidebar the recording shows.
-  env.PTY_DAEMON = '1'
+  // the model spawns lands in the sidebar the recording shows. Nothing has to be
+  // switched on for that: the daemon is the only PTY owner.
   await writeFile(
     workspace.configPath,
     `${JSON.stringify(

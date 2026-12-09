@@ -2,6 +2,11 @@
 
 ## How It Works
 
+The daemon owns every PTY session and runs every command in it, so the steps below
+happen in the daemon process and the plugin, the MCP route and the web interface
+are its clients over a Unix socket. Nothing spawns a PTY in the host process, which
+is also why a session outlives the opencode server that started it.
+
 1. **Spawn**: Creates a PTY using [bun-pty](https://github.com/sursaone/bun-pty), runs command in background
 2. **Buffer**: Output is captured into a rolling line buffer (ring buffer)
 3. **Read**: Agent can read buffer anytime with offset/limit pagination

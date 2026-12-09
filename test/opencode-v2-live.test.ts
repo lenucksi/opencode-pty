@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'bun:test'
-import { manager } from '../src/plugin/pty/manager.ts'
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import type { PtyClient } from '../src/client/pty-client.ts'
+import { manager, setPtyClient } from '../src/plugin/pty/manager.ts'
 import {
   resolveParentSessionTitles,
   setParentSessionTitleResolver,
@@ -20,6 +21,7 @@ import type {
   ToolDraft,
   ToolInfoV2,
 } from '../src/v2/types.ts'
+import { fakeDaemon } from './utils.ts'
 
 /** Polls until `condition` is truthy or the timeout elapses. */
 async function waitFor(condition: () => boolean, timeoutMs = 5000): Promise<void> {
@@ -32,8 +34,20 @@ async function waitFor(condition: () => boolean, timeoutMs = 5000): Promise<void
 }
 
 describe('OpenCode V2 Live Integration', () => {
+  // A host cannot reach a daemon in a test process without spawning one, so the
+  // connection is a double. What the cases assert about the wiring is on this side
+  // of the socket: which notifier reached the owner, which options the web server
+  // was asked for.
+  let daemon: PtyClient
+
+  beforeEach(() => {
+    daemon = fakeDaemon({ webStart: async () => 'http://127.0.0.1:48999' })
+    setPtyClient(daemon)
+  })
+
   afterEach(() => {
     stopActiveServer()
+    setPtyClient(null)
     // Keep singleton host integrations from leaking across simulated hosts.
     manager.setNotifier(null)
     setParentSessionTitleResolver(null)
@@ -175,8 +189,14 @@ describe('OpenCode V2 Live Integration', () => {
     }
 
     await Plugin.setup(simulatedContext)
-    // The setup wires the V2 notifier into the manager.
-    expect(manager.getNotifier()).toBeInstanceOf(V2SessionNotifier)
+    // The setup wires the V2 notifier into the PTY owner: with the in-process path
+    // gone, that is the daemon client, and a notifier that landed on the manager
+    // instead would never be reached.
+    const notifier = (daemon as unknown as { getNotifier(): unknown }).getNotifier()
+    expect(notifier).toBeInstanceOf(V2SessionNotifier)
+    // The manager is the daemon's own implementation, so the same notifier proves
+    // the spawn-to-parent wiring end to end on this side of the socket.
+    manager.setNotifier(notifier as V2SessionNotifier)
 
     const spawned = manager.spawn({
       command: 'sh',
@@ -215,7 +235,7 @@ describe('OpenCode V2 Live Integration', () => {
 
     expect(warnings.some((w) => w.includes('ctx.session.prompt'))).toBe(true)
     // No V2 notifier was installed, so a notifying spawn stays silent instead of crashing.
-    expect(manager.getNotifier()).not.toBeInstanceOf(V2SessionNotifier)
+    expect((daemon as unknown as { getNotifier(): unknown }).getNotifier()).toBeNull()
   })
 
   it('runs PTY lifecycle operations in the V2 context', async () => {

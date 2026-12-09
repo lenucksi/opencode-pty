@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PtyClient } from '../src/client/pty-client.ts'
-import { originsForProject } from '../src/shared/runtime.ts'
+import { setPtyClient } from '../src/plugin/pty/manager.ts'
 import {
   getActiveServer,
   getOrCreateServer,
@@ -31,10 +31,19 @@ import type {
   ToolDraft,
   ToolInfoV2,
 } from '../src/v2/types.ts'
+import { fakeDaemon } from './utils.ts'
 
 describe('OpenCode V2 Plugin API', () => {
+  // The plugin has no in-process owner any more, so a setup without a daemon is a
+  // setup that fails. A double stands in for the daemon on the other side of the
+  // socket; nothing here spawns one.
+  beforeEach(() => {
+    setPtyClient(fakeDaemon())
+  })
+
   afterEach(() => {
     stopActiveServer()
+    setPtyClient(null)
   })
 
   describe('Plugin Contract Conformance', () => {
@@ -224,6 +233,9 @@ describe('OpenCode V2 Plugin API', () => {
     let emptyRuntimeDir: string
 
     beforeEach(() => {
+      // Set by the outer describe; cleared here so this walks the real pid/socket
+      // probe a machine without a daemon answers.
+      setPtyClient(null)
       previousRuntimeDir = process.env.XDG_RUNTIME_DIR
       emptyRuntimeDir = mkdtempSync(join(tmpdir(), 'opencode-pty-no-daemon-'))
       process.env.XDG_RUNTIME_DIR = emptyRuntimeDir
@@ -375,14 +387,13 @@ describe('OpenCode V2 Plugin API', () => {
 
       const answer = await methods.restartDaemon?.({}, {})
 
-      // No daemon on this machine, so nothing was rolled - and the answer says so
-      // rather than claiming a pid.
+      // The client reports no daemon behind it, so nothing was rolled - and the
+      // answer says so rather than claiming a pid.
       expect(answer).toEqual({ oldPid: 0, newPid: 0, restarted: false })
     })
 
-    // The footer's line shows the pid of the daemon that is running. A machine
-    // without one is a working machine - the PTY service runs in-process - so the
-    // answer is 0 rather than an error.
+    // The footer's line shows the pid of the daemon that is running. A connection
+    // without one answers 0 rather than an error.
     it('reports no daemon as 0, not as a failure', async () => {
       const methods = await registeredMethods()
 
@@ -409,10 +420,21 @@ describe('OpenCode V2 Plugin API', () => {
   })
 
   describe('Options Support (Custom Port & Hostname)', () => {
-    it('creates server with custom port and hostname when specified', async () => {
-      const server = await getOrCreateServer({ port: 0, hostname: '127.0.0.1' })
-      expect(server).toBeDefined()
-      expect(server.origin.startsWith('http:')).toBe(true)
+    it('asks the daemon for a server with the configured port and hostname', async () => {
+      const asked: Array<{ port?: number; hostname?: string } | undefined> = []
+      setPtyClient(
+        fakeDaemon({
+          webStart: async (options?: { port?: number; hostname?: string }) => {
+            asked.push(options)
+            return 'http://127.0.0.1:4567'
+          },
+        })
+      )
+
+      const server = await getOrCreateServer({ port: 4567, hostname: '127.0.0.1' })
+
+      expect(asked).toEqual([{ port: 4567, hostname: '127.0.0.1' }])
+      expect(server.origin).toBe('http://127.0.0.1:4567')
       expect(server.hostname).toBe('127.0.0.1')
     })
 
@@ -450,16 +472,20 @@ describe('OpenCode V2 Plugin API', () => {
       expect(active?.hostname).toBe('127.0.0.1')
     })
 
-    it('publishes a findable origin, because the context says where the project is', async () => {
-      // The line under test is the pass-through in the autostart branch: with
-      // it, a TUI in this project can look the server up; without it, the server
-      // publishes nothing at all and the sidebar has no way to find it.
-      const runtime = mkdtempSync(join(tmpdir(), 'pty-v2-runtime-'))
-      // realpathSync: the record is keyed on the canonical path, and /var is a
-      // symlink on some hosts, so a raw temp path would not match.
+    it('tells the daemon which project the web server belongs to', async () => {
+      // The line under test is the pass-through in the autostart branch: with it, the
+      // daemon publishes the origin under a key a TUI can look up; without it, no
+      // panel has a way to find that server.
+      const asked: Array<{ hostname?: string; directory?: string } | undefined> = []
+      setPtyClient(
+        fakeDaemon({
+          webStart: async (options?: { hostname?: string; directory?: string }) => {
+            asked.push(options)
+            return 'http://127.0.0.1:4321'
+          },
+        })
+      )
       const project = realpathSync(mkdtempSync(join(tmpdir(), 'pty-v2-project-')))
-      const previous = process.env.PTY_RUNTIME_DIR
-      process.env.PTY_RUNTIME_DIR = runtime
 
       try {
         const ctx: PluginContextV2 = {
@@ -468,14 +494,8 @@ describe('OpenCode V2 Plugin API', () => {
         }
         await Plugin.setup(ctx)
 
-        const records = originsForProject(project)
-        expect(records).toHaveLength(1)
-        expect(records[0]?.port).toBe(getActiveServer()?.port)
+        expect(asked).toEqual([{ hostname: '127.0.0.1', directory: project }])
       } finally {
-        stopActiveServer()
-        if (previous === undefined) delete process.env.PTY_RUNTIME_DIR
-        else process.env.PTY_RUNTIME_DIR = previous
-        rmSync(runtime, { recursive: true, force: true })
         rmSync(project, { recursive: true, force: true })
       }
     })

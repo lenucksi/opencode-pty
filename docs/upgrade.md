@@ -2,6 +2,33 @@
 
 ## 1.4.0 → next release (protocol 2)
 
+### Breaking: the daemon is the only PTY owner
+
+The in-process mode is gone. Every PTY session is created, owned and executed by
+the daemon, and the plugin, the MCP route, `agentterm web` and the admin CLI are
+its clients. What stops working:
+
+- **`daemon: true` and `PTY_DAEMON=1` no longer exist.** They are ignored; there is
+  nothing to opt into. Remove them from the configuration and from any script or
+  service file that set them.
+- **A host that cannot reach and cannot start a daemon no longer runs.** Plugin
+  setup fails with the socket path and the commands that fix it, instead of
+  serving sessions that would die with the host. `daemonStart: "never"` is
+  unchanged and still fails when nothing is listening; the default `auto` starts
+  one.
+- **A session no longer belongs to the host that started it.** It lives in the
+  daemon, so `agentterm-admin daemon stop` (and a `restart`) ends it - and a host
+  restart no longer does.
+
+```bash
+agentterm-admin daemon start     # what the failure message names
+agentterm-admin doctor           # socket, pid, log and what is wrong with them
+```
+
+Everything else in this release keeps working the way the daemon path already did:
+the one web server, the pairing token, the per-project origin record and the
+retention policy.
+
 ### The daemon socket requires a handshake
 
 The daemon mints a capability token per start, writes it as `ptyd.token` (mode

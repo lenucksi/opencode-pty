@@ -10,9 +10,11 @@ import { PTYServer } from '../../src/web/server/server.ts'
  * Server for the README demo recording. Mirrors `test-web-server.ts`, but with
  * fixed parent session titles so the recording is deterministic.
  *
- * `PTY_DAEMON=1` switches to the shared daemon, which is what the standalone
+ * `DEMO_USE_DAEMON=1` switches to the shared daemon, which is what the standalone
  * web interface uses: a plugin running in another process (a real `opencode`
- * child) then spawns into the same session list instead of its own.
+ * child) then spawns into the same session list instead of this server's own
+ * manager. Without it the recording runs against a bare `PTYServer` - this file
+ * is a server, not the plugin, which is why it may still own a manager.
  */
 
 const DEMO_PARENT_TITLES: Record<string, string> = {
@@ -21,7 +23,7 @@ const DEMO_PARENT_TITLES: Record<string, string> = {
   ses_demo_release: 'Release dashboard',
 }
 
-if (process.env.PTY_DAEMON === '1') {
+if (process.env.DEMO_USE_DAEMON === '1') {
   await connectToDaemon()
 } else {
   initManager(new OpencodeClient())

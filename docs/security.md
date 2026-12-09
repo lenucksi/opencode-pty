@@ -174,8 +174,8 @@ Proven by `test/session-store.test.ts` ("SessionStore archive permissions").
 
 ### Audit trail
 
-`AuditLog` in `src/plugin/pty/audit.ts`, called from the manager so the in-process
-plugin and the daemon write the same file. One JSONL record per mutating action -
+`AuditLog` in `src/plugin/pty/audit.ts`, called from the manager so every route
+writes the same file. One JSONL record per mutating action -
 `spawn`, `kill`, `input`, `resize`, `bulk_remove`, `restore`, `clear` and a
 `daemon_restart` - carrying `ts`, `uid`, `origin` (`plugin`, `mcp`, `web`, `admin`
 or `tui`), `harness` when the route knows it, `action`, `sessionId` where there is

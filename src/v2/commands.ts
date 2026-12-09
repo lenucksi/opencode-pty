@@ -3,7 +3,7 @@ import { PtyClient } from '../client/pty-client.ts'
 import { getPtyManager, restartDaemon } from '../plugin/pty/manager.ts'
 import type { Notice } from '../shared/notice.ts'
 import { pairingUrlFor } from '../shared/runtime.ts'
-import { PTYServer, type ServerOptions } from '../web/server/server.ts'
+import type { ServerOptions } from '../web/server/server.ts'
 import { notifyUser } from './rpc.ts'
 import type { CommandDraft, OpencodePtyOptions } from './types.ts'
 
@@ -30,38 +30,38 @@ export interface WebSurface {
 
 let activeServer: WebSurface | null = null
 
+/**
+ * The client that owns the web server.
+ *
+ * The daemon owns the single web server, so a command asks it for the URL; starting one
+ * here is what produced four servers and four ports. A process that never connected has
+ * no server to ask, and says which command starts the one that does.
+ */
+function daemonClient(): PtyClient {
+  const manager = getPtyManager()
+  if (manager instanceof PtyClient) return manager
+  throw new Error(
+    'No PTY daemon is connected, so there is no web server to ask. Run "agentterm-admin daemon start".'
+  )
+}
+
 export async function getOrCreateServer(
   options?: ServerOptions,
-  manager: ReturnType<typeof getPtyManager> = getPtyManager()
+  manager: PtyClient = daemonClient()
 ): Promise<WebSurface> {
   if (activeServer) return activeServer
-  if (manager instanceof PtyClient) {
-    // The daemon owns the single web server. The plugin only asks for its URL;
-    // starting a second one here is what produced four servers and four ports.
-    const origin = await manager.webStart(options)
-    const parsed = new URL(origin)
-    activeServer = {
-      origin,
-      port: Number.parseInt(parsed.port, 10) || undefined,
-      hostname: parsed.hostname,
-      getWsUrl: () => `${origin.replace(/^http/, 'ws')}/ws`,
-      mintTicket: () => manager.webTicket(),
-      publishNotice: (notice) => {
-        void manager.webPublishNotice(notice)
-      },
-      dispose: () => {},
-    }
-    return activeServer
-  }
-  const local = await PTYServer.createServer(options)
+  const origin = await manager.webStart(options)
+  const parsed = new URL(origin)
   activeServer = {
-    origin: local.origin,
-    port: local.server.port,
-    hostname: local.server.hostname,
-    getWsUrl: () => local.getWsUrl(),
-    mintTicket: async () => local.mintTicket(),
-    publishNotice: (notice) => local.publishNotice(notice),
-    dispose: () => local[Symbol.dispose](),
+    origin,
+    port: Number.parseInt(parsed.port, 10) || undefined,
+    hostname: parsed.hostname,
+    getWsUrl: () => `${origin.replace(/^http/, 'ws')}/ws`,
+    mintTicket: () => manager.webTicket(),
+    publishNotice: (notice) => {
+      void manager.webPublishNotice(notice)
+    },
+    dispose: () => {},
   }
   return activeServer
 }
@@ -113,20 +113,20 @@ export async function handleOpenClientCommand(options?: ServerOptions): Promise<
  * become paired while the capability token never enters a URL that a browser keeps
  * in its history. Nothing is opened: the caller decides where the page appears.
  *
- * A daemon-owned web server keeps the ticket store in its own process, and it may
- * not be serving one yet, so a null ticket is not a failure: the same start path
- * `webOpen` uses runs once more and the ticket is asked for again.
+ * The daemon keeps the ticket store in its own process, and it may not be serving a
+ * web server yet, so a null ticket is not a failure: the same start path `webOpen`
+ * uses runs once more and the ticket is asked for again.
  */
 export async function pairTicketUrl(
   options?: ServerOptions,
-  manager: ReturnType<typeof getPtyManager> = getPtyManager()
+  manager: PtyClient = daemonClient()
 ): Promise<string> {
   let server = await getOrCreateServer(options, manager)
   let ticket = await server.mintTicket()
   if (ticket === null) {
-    // Daemon mode, and the daemon is serving nothing yet (or it was rolled). Resetting
-    // the wrapper is a no-op for the daemon - `dispose` is empty there - and it is what
-    // makes `getOrCreateServer` call `webStart` instead of handing back the same one.
+    // The daemon is serving nothing yet (or it was rolled). Resetting the wrapper is
+    // what makes `getOrCreateServer` call `webStart` instead of handing back the same
+    // one.
     stopActiveServer()
     server = await getOrCreateServer(options, manager)
     ticket = await server.mintTicket()

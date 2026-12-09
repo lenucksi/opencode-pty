@@ -257,6 +257,12 @@ agentterm-admin list --status running --limit 20
 
 ## Configuration
 
+The daemon is not optional: it owns every PTY session and runs every command, so a
+host that cannot reach one (and, with the default `daemonStart: "auto"`, cannot
+start one) fails the setup with the socket path and the
+`agentterm-admin daemon start` / `agentterm-admin doctor` command that fixes it.
+There is no in-process mode.
+
 Environment variables (full table in [`docs/configuration.md`](docs/configuration.md)):
 
 | Variable              | Default      | What it does                               |
@@ -267,7 +273,7 @@ Environment variables (full table in [`docs/configuration.md`](docs/configuratio
 | `PTY_WEB_HOSTNAME`    | `::1`        | Web UI bind host                           |
 | `PTY_OUTPUT_FILTER`   | `strip`      | `off`, `warn`, `strip` or `reject` for MCP |
 
-Plugin options (V2): `port`, `hostname`, `autostart`, `daemon`, `daemonStart`,
+Plugin options (V2): `port`, `hostname`, `autostart`, `daemonStart`,
 `idleTimeoutMs`, `stateDir`, `retention`, `outputFiltering`. `outputFiltering` is `off`, `warn`, `strip` (default) or `reject`
 and controls display filters such as `| head`/`| tail` in PTY commands; `pty_spawn`
 accepts a per-call `filterMode` override. Archive retention (`maxSessions`,

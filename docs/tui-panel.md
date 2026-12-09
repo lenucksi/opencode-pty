@@ -89,8 +89,8 @@ appear.
 The footer's second line is the daemon: `daemon · restart`, and the pid of the
 daemon that is running — `daemon 1947407 · restart` — once the server reports one.
 The pid follows the poll, so a roll started anywhere (another instance, the browser)
-shows up within a tick. A machine without a daemon shows no pid rather than "not
-running": the PTY service runs in-process then, so "no daemon" is not "no service".
+shows up within a tick. A connection that reports no pid (during a roll, or after
+losing its socket) shows the line without one rather than "not running".
 
 Clicking the line rolls the daemon; while the roll runs the line says
 `daemon · restarting…`, and the result arrives as a toast. Every roll is announced

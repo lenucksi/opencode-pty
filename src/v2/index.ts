@@ -59,6 +59,12 @@ export const Plugin: PluginV2 = define({
     // and a mode that arrives afterwards would be visible one reload late.
     setOutputFilterMode(resolveOutputFilterMode(ctx.options?.outputFiltering))
 
+    // The daemon is the only PTY owner and executor. Connecting first means a host that
+    // cannot reach one fails here, loudly, before anything is registered - and it means
+    // the host adapter below installs its notifier on the client rather than on the
+    // in-process manager that no tool call will reach.
+    await enableDaemonFromOptions(ctx.options)
+
     const sessionDomain = ctx.session
     const getSession = sessionDomain?.get
     if (typeof getSession === 'function') {
@@ -152,9 +158,8 @@ export const Plugin: PluginV2 = define({
             return context.error('failed', 'The PTY daemon could not be restarted', {})
           }
         },
-        // Which process is the daemon, for the line a surface draws. `0` is "nobody
-        // runs one": the PTY service works in-process, so that is an answer rather
-        // than a failure.
+        // Which process is the daemon, for the line a surface draws. `0` is
+        // "nobody runs one", which a host that failed to connect never asks about.
         daemonStatus: async () => ({ pid: (await daemonPid()) ?? 0 }),
       })
       if (!registration) return
@@ -216,14 +221,6 @@ export const Plugin: PluginV2 = define({
       )
     }
 
-    // Daemon mode: optionally delegate to a persistent daemon process so PTY
-    // sessions survive opencode server restarts. Opt-in via options.daemon or
-    // the PTY_DAEMON env var. Falls back to in-process on any failure.
-    const useDaemon = ctx.options?.daemon === true || process.env.PTY_DAEMON === '1'
-    if (useDaemon) {
-      await enableDaemonFromOptions(ctx.options)
-    }
-
     // Sessions archived by a previous run come back as read-only history, and
     // anything that was still running is marked as lost instead of silently
     // disappearing from listings.
@@ -272,9 +269,9 @@ export const Plugin: PluginV2 = define({
           ...(ctx.app?.version ? { hostVersion: ctx.app.version } : {}),
         })
       } catch (error) {
-        // Never let web-server startup failure crash plugin setup: the PTY
-        // tools stay fully functional in-process, and getOrCreateServer retries
-        // (now with port fallback) on the next on-demand command invocation.
+        // Never let web-server startup failure crash plugin setup: the PTY tools
+        // still work, and getOrCreateServer retries (now with port fallback) on the
+        // next on-demand command invocation.
         console.warn('[opencode-pty] web server could not be started:', error)
       }
     }

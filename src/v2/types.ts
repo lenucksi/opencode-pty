@@ -31,19 +31,14 @@ export interface OpencodePtyOptions {
    */
   outputFiltering?: OutputFilterMode
 
-  /**
-   * Delegate PTY sessions to a persistent daemon process so they survive
-   * opencode server restarts. Default is false (in-process).
-   */
-  daemon?: boolean
-
   /** Where the daemon keeps its archive. Defaults to the plugin's sessions root. */
   stateDir?: string
 
   /**
-   * Whether a missing daemon may be started implicitly. `auto` keeps today's
-   * behaviour; `never` makes a tool call fail with the socket path and the
-   * `agentterm daemon start` command instead of creating machine state.
+   * The daemon owns every PTY session, so it is always used. This says whether a
+   * missing one may be started: `auto` starts it, `never` fails the setup with the
+   * socket path and the `agentterm-admin daemon start` command instead of creating
+   * machine state.
    */
   daemonStart?: 'auto' | 'never'
 
