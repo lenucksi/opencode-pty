@@ -295,6 +295,10 @@ See `docs/configuration.md`.
 - **TUI panel**: a PTY section in OpenCode's sidebar (2.0.23+), a per-conversation
   session panel (`/pty sessions`) with coloured output, scrollback and a command line,
   and `/pty settings` for build/retention, the output-filter mode, docs and licences.
+- **Desktop app**: an experimental GUI part adds one command, **View → Open PTY
+  sessions**, which starts the web interface and opens the paired page in your system
+  browser — the capability token never reaches the app. Install it in the global
+  `opencode.json(c)`; see [`docs/desktop.md`](docs/desktop.md).
 - **REST API + WebSocket**: see [`docs/api.md`](docs/api.md).
 - **Version identity**: `GET /api/server` and the Settings dialog show the build's
   version and the commit it was built from.
@@ -334,6 +338,7 @@ More detail: [`docs/how-it-works.md`](docs/how-it-works.md), [`docs/diagrams.md`
 - [`docs/upgrade.md`](docs/upgrade.md) — upgrading from a previous release
 - [`docs/web-ui.md`](docs/web-ui.md) — Web UI features and starting it
 - [`docs/tui-panel.md`](docs/tui-panel.md) — TUI sidebar and session panel
+- [`docs/desktop.md`](docs/desktop.md) — Desktop app command, install and tested versions
 - [`docs/how-it-works.md`](docs/how-it-works.md) — buffer, paging, screen rendering
 - [`docs/credits.md`](docs/credits.md) — licence and the projects this stands on
 - [`docs/diagrams.md`](docs/diagrams.md) — sequence diagrams
