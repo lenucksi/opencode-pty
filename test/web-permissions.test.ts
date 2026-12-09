@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import type { ServerWebSocket } from 'bun'
 import { manager } from '../src/plugin/pty/manager.ts'
 import {
@@ -11,7 +11,11 @@ import { ptySpawn } from '../src/plugin/pty/tools/spawn.ts'
 import type { PTYSessionInfo } from '../src/plugin/pty/types.ts'
 import { createSession } from '../src/web/server/handlers/sessions.ts'
 import { handleWebSocketMessage } from '../src/web/server/handlers/websocket.ts'
-import { setWebPolicyAuthorizer } from '../src/web/server/web-policy.ts'
+import {
+  getWebPolicyAuthorizer,
+  setWebPolicyAuthorizer,
+  webPolicyAuthorizerOptions,
+} from '../src/web/server/web-policy.ts'
 import type { WSMessageServerError } from '../src/web/shared/types.ts'
 
 /**
@@ -177,5 +181,50 @@ describe('the web interface and the permission gate', () => {
     expect(output).toContain('<pty_spawned')
     const id = /<pty_spawned id="([^"]+)"/.exec(output)?.[1]
     if (id !== undefined) manager.kill(id, true)
+  })
+})
+
+/**
+ * The authorizer the web route builds for itself.
+ *
+ * The route never installs this one globally, so these cases are what stands
+ * between "the browser can spawn" and "the policy file was read": an empty
+ * configuration has to refuse, and a stated rule has to allow. The config home
+ * is redirected so a developer's own rules cannot decide the test.
+ */
+describe('the policy the web route builds from configuration', () => {
+  const originalConfigHome = process.env.XDG_CONFIG_HOME
+
+  beforeEach(() => {
+    process.env.XDG_CONFIG_HOME = '/nonexistent-config-home'
+    delete process.env.PTY_PERMISSION
+    setWebPolicyAuthorizer(null)
+  })
+
+  afterEach(() => {
+    delete process.env.PTY_PERMISSION
+    setWebPolicyAuthorizer(null)
+    if (originalConfigHome === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = originalConfigHome
+  })
+
+  it('denies by default and names the files and the override', async () => {
+    const options = webPolicyAuthorizerOptions('/test/project')
+
+    expect(options.defaultEffect).toBe('deny')
+    expect(options.diagnosis).toContain('/test/project/opencode.json')
+    expect(options.diagnosis).toContain('PTY_PERMISSION')
+
+    await expect(getWebPolicyAuthorizer().checkCommand('echo', ['hi'])).rejects.toThrow(
+      'PTY_PERMISSION'
+    )
+  })
+
+  it('reads an inline PTY_PERMISSION rule, and builds the authorizer once', async () => {
+    process.env.PTY_PERMISSION = '[{"action":"bash","resource":"*","effect":"allow"}]'
+
+    const authorizer = getWebPolicyAuthorizer()
+    await authorizer.checkCommand('echo', ['hi'])
+    expect(getWebPolicyAuthorizer()).toBe(authorizer)
   })
 })

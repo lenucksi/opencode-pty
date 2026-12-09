@@ -1,5 +1,6 @@
 import { OpencodeClient } from '@opencode-ai/sdk'
 import { initManager, manager } from '../src/plugin/pty/manager'
+import { PolicyAuthorizer } from '../src/plugin/pty/policy-authorizer.ts'
 import {
   rawOutputCallbacks,
   registerRawOutputCallback,
@@ -8,6 +9,7 @@ import {
   sessionUpdateCallbacks,
 } from '../src/plugin/pty/manager-notifications.ts'
 import { PTYServer } from '../src/web/server/server'
+import { setWebPolicyAuthorizer } from '../src/web/server/web-policy.ts'
 import type {
   WSMessageClientInput,
   WSMessageClientReadRaw,
@@ -234,6 +236,19 @@ export class ManagedTestServer implements Disposable {
   public readonly sessionId: string
 
   public static async create() {
+    // Browser-originated spawns are deny-by-default, and the rule that lets this
+    // harness spawn is stated here rather than inherited: a developer's global
+    // `~/.config/opencode/opencode.json` permissions made these tests pass
+    // locally and time out on a runner with no such file. The allow lives in the
+    // tree, through the seam the web policy documents for tests.
+    setWebPolicyAuthorizer(
+      new PolicyAuthorizer({
+        rules: [{ action: 'bash', resource: '*', effect: 'allow' }],
+        defaultEffect: 'deny',
+        diagnosis: 'test harness',
+        projectDirectory: process.cwd(),
+      })
+    )
     const server = await PTYServer.createServer()
 
     return new ManagedTestServer(server)

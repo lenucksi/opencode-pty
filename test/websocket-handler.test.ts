@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import type { ServerWebSocket } from 'bun'
 import { manager } from '../src/plugin/pty/manager.ts'
+import { PolicyAuthorizer } from '../src/plugin/pty/policy-authorizer.ts'
 import { handleWebSocketMessage } from '../src/web/server/handlers/websocket.ts'
+import { setWebPolicyAuthorizer } from '../src/web/server/web-policy.ts'
 import type {
   PTYSessionInfo,
   WSMessageServer,
@@ -60,9 +62,23 @@ function lastError(sent: WSMessageServer[]): WSMessageServerError {
 
 afterEach(() => {
   mock.restore()
+  setWebPolicyAuthorizer(null)
 })
 
 describe('handleWebSocketMessage', () => {
+  // The spawn frame goes through the web policy, which denies by default. This
+  // file is about the frame, not the policy: it states the allow in the tree
+  // instead of inheriting whatever the developer's config happens to say.
+  function allowSpawns(): void {
+    setWebPolicyAuthorizer(
+      new PolicyAuthorizer({
+        rules: [{ action: 'bash', resource: '*', effect: 'allow' }],
+        defaultEffect: 'deny',
+        projectDirectory: process.cwd(),
+      })
+    )
+  }
+
   it('rejects binary messages with a helpful error', async () => {
     const { ws, sent } = createFakeWebSocket()
 
@@ -196,6 +212,7 @@ describe('handleWebSocketMessage', () => {
   })
 
   it('spawns a session and optionally subscribes to it', async () => {
+    allowSpawns()
     const { ws, sent, subscribed } = createFakeWebSocket()
     const spawnSpy = spyOn(manager, 'spawn').mockReturnValue(buildSession({ id: 'pty_new' }))
     spyOn(manager, 'get').mockReturnValue(buildSession({ id: 'pty_new' }))
@@ -223,6 +240,7 @@ describe('handleWebSocketMessage', () => {
   })
 
   it('reports spawn failures without subscribing', async () => {
+    allowSpawns()
     const { ws, sent, subscribed } = createFakeWebSocket()
     spyOn(manager, 'spawn').mockImplementation(() => {
       throw new Error('spawn failed')
