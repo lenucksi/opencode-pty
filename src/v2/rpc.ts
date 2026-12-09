@@ -58,6 +58,26 @@ export const PtyServerRpc = Rpc.define({
       },
     },
     /**
+     * A one-shot pairing link for a surface that opens an in-app pane.
+     *
+     * A pane cannot receive an `Authorization` header, and the capability token must not
+     * travel in a URL. So the half that owns the server mints a single-use ticket, and this
+     * answers `<origin>/#pair=<ticket>`: the page exchanges it once (`POST /api/pair`) for
+     * the token, and the ticket is dead.
+     *
+     * The token is never in the answer, and nothing is opened - unlike `webOpen`, the caller
+     * decides where the page appears.
+     */
+    webPairTicket: {
+      input: { type: 'object', properties: {}, additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: { url: { type: 'string' } },
+        required: ['url'],
+        additionalProperties: false,
+      },
+    },
+    /**
      * Roll the daemon.
      *
      * The daemon is machine state and the machine is shared: every opencode

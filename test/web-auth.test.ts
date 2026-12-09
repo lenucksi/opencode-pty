@@ -146,7 +146,15 @@ describe('the 401 matrix', () => {
     for (const route of enumerated) {
       // The two public reads: liveness and the pairing document, both answered
       // before a caller has a token. Everything else is behind the capability.
-      if (route.path === routes.health.path || route.path === routes.pairing.path) continue
+      // `POST /api/pair` is public too, and answers its own uniform 401 for a
+      // request without a ticket - its matrix is in `test/pair-ticket.test.ts`.
+      if (
+        route.path === routes.health.path ||
+        route.path === routes.pairing.path ||
+        route.path === routes.pair.path
+      ) {
+        continue
+      }
       for (const method of route.methods) {
         const path = route.path.replace(':id', 'pty_missing')
         const response = await fetch(`http://127.0.0.1:${port}${path}`, {

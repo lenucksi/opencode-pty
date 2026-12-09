@@ -9,6 +9,7 @@ import {
   getActiveServer,
   getOrCreateServer,
   openWebInterface,
+  pairTicketUrl,
   registerV2Commands,
 } from './commands.ts'
 import { enableDaemonFromOptions } from './daemon-boot.ts'
@@ -112,6 +113,16 @@ export const Plugin: PluginV2 = define({
         // failure it was handed, and a code it has to translate would say less.
         webOpen: async () => ({
           origin: await openWebInterface({
+            port: ctx.options?.port,
+            hostname: ctx.options?.hostname,
+            directory: ctx.location?.directory,
+          }),
+        }),
+        // The pane's pairing link: a single-use ticket in the fragment, never the token,
+        // and nothing opened. The window decides where the page appears; this only
+        // guarantees that whatever a renderer keeps as a URL is not a credential.
+        webPairTicket: async () => ({
+          url: await pairTicketUrl({
             port: ctx.options?.port,
             hostname: ctx.options?.hostname,
             directory: ctx.location?.directory,

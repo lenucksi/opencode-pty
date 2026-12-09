@@ -83,6 +83,21 @@ so replay fails.
 
 Proven by `test/web-auth.test.ts` ("WebSocket tickets").
 
+### Pairing tickets for in-app panes
+
+A desktop pane cannot be handed an `Authorization` header, and the token must not
+travel in a URL. So the RPC method `webPairTicket` mints a single-use ticket from
+the same `TicketStore` (30 s) and answers `<origin>/#pair=<ticket>`; the page posts
+it once to `POST /api/pair` — public like `/health`, behind the provenance guard,
+`application/json` only — and receives `{token}`, which it keeps in this tab and
+never puts back in an address. The ticket is the only thing that may enter a URL,
+it is minted only by the authenticated RPC (never by a page), and every failure —
+missing, wrong, used, expired, malformed — answers the same 401 without saying
+which. The token still never travels in a URL, a log, a notice, `/api/server`,
+`/health`, `/pairing` or doctor output.
+
+Proven by `test/pair-ticket.test.ts`.
+
 ### Web spawn policy
 
 `getWebPolicyAuthorizer` in `src/web/server/web-policy.ts`. A browser has no

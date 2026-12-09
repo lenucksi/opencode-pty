@@ -48,6 +48,12 @@ export interface WebControl {
   start(options: { port?: number; hostname?: string; directory?: string }): Promise<string>
   status(): string | null
   publish(notice: unknown): void
+  /**
+   * A single-use pairing ticket from the server's own store - the one the
+   * WebSocket upgrade and `POST /api/pair` consume from. `null` when no web server
+   * is running yet; starting one is the caller's decision.
+   */
+  mintTicket(): string | null
   stop(): void
 }
 
@@ -190,6 +196,12 @@ export function createRequestHandler(
       }
     },
     web_status: () => ({ url: web?.status() ?? null }),
+    // A ticket from the daemon's web server, for a pane that must pair without the
+    // token entering a URL. `null` means "no web server yet", not "no tickets": the
+    // caller starts one and asks again. Adding this method did not bump
+    // PROTOCOL_VERSION - an older daemon answers `unknown method: web_ticket` and the
+    // client turns that into the restart message (see protocol.ts).
+    web_ticket: () => ({ ticket: web?.mintTicket() ?? null }),
     web_publish_notice: (params) => {
       web?.publish(params.notice)
       return { ok: true }

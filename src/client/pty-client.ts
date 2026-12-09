@@ -24,6 +24,7 @@ import type {
   SpawnOptions,
 } from '../plugin/pty/types.ts'
 import type { AuditOrigin } from '../plugin/pty/audit.ts'
+import { DAEMON_RESTART_COMMAND } from '../daemon/protocol.ts'
 import { PtyClientTransport, type PtyClientOptions } from './pty-client-transport.ts'
 
 export type { PtyClientOptions }
@@ -45,6 +46,23 @@ export interface PtySessionStore {
   read(id: string, offset: number, limit: number): Promise<BoundedReadResult | null>
   isEnabled(): Promise<boolean>
   close(): Promise<void>
+}
+
+/**
+ * The failure a daemon that predates `web_ticket` has to become.
+ *
+ * An old daemon answers `unknown method: web_ticket`, which a caller could
+ * otherwise read as "this daemon has no ticket" and silently give up on the pane.
+ * A restart replaces the daemon process and is the documented fix; every other
+ * failure is passed through unchanged, so a real transport error stays one.
+ */
+export function pairingTicketError(error: unknown): Error {
+  if (error instanceof Error && error.message === 'unknown method: web_ticket') {
+    return new Error(
+      `this daemon is from before one-shot pairing tickets; run "${DAEMON_RESTART_COMMAND}" to replace it`
+    )
+  }
+  return error instanceof Error ? error : new Error(String(error))
 }
 
 export class PtyClient extends PtyClientTransport {
@@ -199,6 +217,23 @@ export class PtyClient extends PtyClientTransport {
   async webStatus(): Promise<string | null> {
     const r = await this.request<{ url: string | null }>('web_status')
     return r.url
+  }
+
+  /**
+   * A single-use pairing ticket from the daemon's web server, or null when the
+   * daemon is not serving one yet.
+   *
+   * `null` is an answer, not a failure: the caller starts a server and asks again.
+   * A daemon that predates the method is a failure, and says what to do about it -
+   * see `pairingTicketError`.
+   */
+  async webTicket(): Promise<string | null> {
+    try {
+      const r = await this.request<{ ticket: string | null }>('web_ticket')
+      return r.ticket ?? null
+    } catch (error) {
+      throw pairingTicketError(error)
+    }
   }
 
   /** Publish a notice through the daemon's web server. */

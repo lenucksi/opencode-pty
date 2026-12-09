@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 
 import { PtyClient } from '../src/client/pty-client.ts'
+import { tokenForOrigin } from '../src/shared/runtime.ts'
 
 describe('Daemon Integration', () => {
   // The daemon refuses a socket whose parent directory any other account owns, so
@@ -9,14 +10,24 @@ describe('Daemon Integration', () => {
   const caseDir = `/tmp/opencode-pty-test-${Date.now()}`
   const socketPath = `${caseDir}/ptyd.sock`
   const stateDir = `${caseDir}/state`
+  // The daemon writes its origin record (and the capability token) into the runtime
+  // directory, so the test gets its own - otherwise this server would publish
+  // itself next to the machine's real one.
+  const runDir = `${caseDir}/run`
+  let previousRunDir: string | undefined
   let daemonProc: ReturnType<typeof Bun.spawn>
 
   beforeAll(async () => {
     mkdirSync(caseDir, { recursive: true })
     mkdirSync(stateDir, { recursive: true })
+    previousRunDir = process.env.PTY_RUNTIME_DIR
+    process.env.PTY_RUNTIME_DIR = runDir
     daemonProc = Bun.spawn(
       ['bun', 'run', 'src/daemon/index.ts', '--socket', socketPath, '--state-dir', stateDir],
       {
+        // Explicitly, not just by inheritance: the daemon has to publish its origin
+        // record into this case's directory, never beside the machine's real server.
+        env: { ...process.env, PTY_RUNTIME_DIR: runDir },
         stdout: 'ignore',
         stderr: 'ignore',
       }
@@ -43,6 +54,8 @@ describe('Daemon Integration', () => {
       daemonProc.kill()
     } catch {}
     await Bun.sleep(200)
+    if (previousRunDir === undefined) delete process.env.PTY_RUNTIME_DIR
+    else process.env.PTY_RUNTIME_DIR = previousRunDir
     try {
       rmSync(caseDir, { recursive: true, force: true })
     } catch {}
@@ -93,6 +106,56 @@ describe('Daemon Integration', () => {
     expect(sessions.length).toBeGreaterThan(0)
 
     client.disconnect()
+  })
+
+  /**
+   * The daemon side of `webPairTicket`: this process asks the daemon for a ticket,
+   * and the daemon's own web server spends it at `/api/pair`. The token that answers
+   * is the one in the record the daemon wrote - and the ticket, not the token, is
+   * what a pane would keep.
+   */
+  it('mints a pairing ticket the daemon spends for its own token', async () => {
+    const client = new PtyClient({ socketPath, stateDir })
+    await client.connect()
+
+    try {
+      // A directory, so the daemon publishes an origin record with its token - the
+      // same record a TUI or the doctor reads.
+      const origin = await client.webStart({ hostname: '127.0.0.1', directory: caseDir })
+      const ticket = await client.webTicket()
+      expect(typeof ticket).toBe('string')
+
+      const exchange = (spent: string) =>
+        fetch(`${origin}/api/pair`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ ticket: spent }),
+        })
+
+      const response = await exchange(ticket as string)
+      expect(response.status).toBe(200)
+      const { token } = (await response.json()) as { token: string }
+
+      // The daemon's token, from the record it wrote - not a lookalike: it opens the
+      // guarded API.
+      const recorded = tokenForOrigin(origin)
+      if (recorded === undefined) throw new Error('the daemon wrote no origin record')
+      expect(token).toBe(recorded)
+      const sessions = await fetch(`${origin}/api/sessions`, {
+        headers: { authorization: `Bearer ${token}` },
+      })
+      expect(sessions.status).toBe(200)
+
+      // Single use, from the same store the WebSocket upgrade consumes from.
+      expect((await exchange(ticket as string)).status).toBe(401)
+
+      // What a pane would keep: a ticket link, with no token in it.
+      const url = `${origin}/#pair=${ticket}`
+      expect(url).toContain('#pair=')
+      expect(url).not.toContain(token)
+    } finally {
+      client.disconnect()
+    }
   })
 
   // One daemon serves every project, and each project's plugin asks for the web

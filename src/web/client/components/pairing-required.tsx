@@ -28,28 +28,37 @@ import { BrandMark } from './brand-mark.tsx'
  */
 
 interface PairingRequiredProps {
-  /** A fragment was in the address at load; `main.tsx` strips it when it holds a token. */
+  /** A fragment was in the address at load; `main.tsx` strips it when it holds a credential. */
   fragmentPresent: boolean
+  /** The fragment carried a `#pair=` ticket and the exchange for the token failed. */
+  ticketFailed: boolean
   /** The last token this tab held was refused, and the reload carried that reason here. */
   restarted: boolean
 }
 
-export function PairingRequired({ fragmentPresent, restarted }: PairingRequiredProps) {
+export function PairingRequired({
+  fragmentPresent,
+  ticketFailed,
+  restarted,
+}: PairingRequiredProps) {
   const [probe, setProbe] = useState<PairingProbe>({
     ...UNPROBED_PAIRING,
     fragmentPresent,
+    ticketFailed,
     restarted,
   })
 
   useEffect(() => {
     let live = true
+    // The probe is about the server; whether a ticket was refused is what this page
+    // already knows, so it is put back after the probe rather than asked again.
     void probePairing(fragmentPresent, restarted).then((next) => {
-      if (live) setProbe(next)
+      if (live) setProbe({ ...next, ticketFailed })
     })
     return () => {
       live = false
     }
-  }, [fragmentPresent, restarted])
+  }, [fragmentPresent, restarted, ticketFailed])
 
   const state = selectPairingState(probe)
   const copy = PAIRING_COPY[state]

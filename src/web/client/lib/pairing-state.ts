@@ -20,6 +20,7 @@ import { routes } from '../../shared/routes.ts'
 export type PairingState =
   | 'pairing-required'
   | 'incomplete-link'
+  | 'ticket-rejected'
   | 'server-restarted'
   | 'predates-pairing'
   | 'older-page'
@@ -41,6 +42,13 @@ export interface PairingProbe {
    * parse, e.g. a link truncated by a chat client.
    */
   fragmentPresent: boolean
+  /**
+   * A `#pair=` ticket was in the fragment and the exchange for the token failed.
+   *
+   * The one answer for a used, expired, malformed or foreign ticket: the page
+   * cannot tell them apart, and neither can this flag.
+   */
+  ticketFailed: boolean
   /** The tab held a token the server refused and the reload carried that reason here. */
   restarted: boolean
   /** `true` when `/pairing` answered a pairing document, `false` when it did not. */
@@ -56,6 +64,7 @@ export interface PairingProbe {
 /** The probe before anything has been asked. */
 export const UNPROBED_PAIRING: PairingProbe = {
   fragmentPresent: false,
+  ticketFailed: false,
   restarted: false,
   pairing: null,
   health: null,
@@ -66,13 +75,14 @@ export const UNPROBED_PAIRING: PairingProbe = {
 /**
  * Which state to show.
  *
- * The order is the contract, and two positions are load-bearing: an unusable
- * fragment is known before any request and outranks everything (it is about the
- * link the reader just used), and the tokenless check comes before the health
- * shape, because a build old enough to answer `/api/server` without a header also
- * has no `/pairing` route.
+ * The order is the contract, and three positions are load-bearing: a rejected
+ * ticket is known before any request (the page just tried to use it) and outranks
+ * everything, an unusable fragment is likewise known before any request, and the
+ * tokenless check comes before the health shape, because a build old enough to
+ * answer `/api/server` without a header also has no `/pairing` route.
  */
 export function selectPairingState(probe: PairingProbe): PairingState {
+  if (probe.ticketFailed) return 'ticket-rejected'
   if (probe.fragmentPresent) return 'incomplete-link'
   if (probe.restarted) return 'server-restarted'
   if (probe.pairing !== false) return 'pairing-required'
@@ -101,9 +111,15 @@ export const PAIRING_COPY: Record<PairingState, PairingCopy> = {
   },
   'incomplete-link': {
     title: 'That pairing link is incomplete',
-    lead: 'The address carries a fragment but no token this server can use. A pairing link ends in #token=…, and the part after the # is what pairs the tab; a copy that lost it pairs nothing.',
-    page: 'a fragment without a token',
+    lead: 'The address carries a fragment but no credential this server can use. A pairing link ends in #token=… or #pair=…, and the part after the # is what pairs the tab; a copy that lost it pairs nothing.',
+    page: 'a fragment without a credential',
     verdict: 'ask for the link again',
+  },
+  'ticket-rejected': {
+    title: 'That pairing ticket did not work',
+    lead: 'This tab was opened with a one-shot pairing ticket, and this server did not accept it. A ticket is good for one exchange, within 30 seconds, on the server that minted it — so a used, an expired and a foreign link all look like this. Open the link the surface just gave you.',
+    page: 'a ticket the server refused',
+    verdict: 'ask the surface for a fresh link',
   },
   'server-restarted': {
     title: 'The server restarted',

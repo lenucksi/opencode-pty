@@ -361,6 +361,9 @@ const web: WebControl = {
   },
   status: () => webServer?.origin ?? null,
   publish: (notice) => webServer?.publishNotice(notice as Notice),
+  // The store the WS upgrade consumes from, so a ticket minted here is spendable at
+  // `POST /api/pair` and nowhere else. No server yet means no ticket, not an error.
+  mintTicket: () => webServer?.mintTicket() ?? null,
   stop: () => {
     webServer?.[Symbol.dispose]()
     webServer = null

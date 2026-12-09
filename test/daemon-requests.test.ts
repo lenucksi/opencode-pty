@@ -201,6 +201,14 @@ describe('the daemon request table', () => {
     expect(response.error).toBe('this daemon has no web server')
   })
 
+  it('answers null for web_ticket when no web server is running', async () => {
+    // Null is an answer, not an error: the caller decides to start one and ask again.
+    const response = await dispatcher().call('web_ticket')
+
+    expect(response.error).toBeUndefined()
+    expect(response.result).toEqual({ ticket: null })
+  })
+
   it('starts, reports and publishes to the owned web server', async () => {
     const published: unknown[] = []
     const started: unknown[] = []
@@ -213,11 +221,13 @@ describe('the daemon request table', () => {
       publish: (notice) => {
         published.push(notice)
       },
+      mintTicket: () => 'pty_ticket',
       stop: () => {},
     }
     const { call } = dispatcher({ web })
 
     expect((await call('web_status')).result).toEqual({ url: 'http://127.0.0.1:9' })
+    expect((await call('web_ticket')).result).toEqual({ ticket: 'pty_ticket' })
     expect(
       (await call('web_start', { hostname: '127.0.0.1', port: 0, directory: '/tmp/web' })).result
     ).toEqual({ url: 'http://127.0.0.1:9' })

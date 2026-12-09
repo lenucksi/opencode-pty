@@ -18,10 +18,12 @@ export interface WebSurface {
   readonly hostname?: string
   getWsUrl(): string
   /**
-   * A single-use WebSocket ticket, when this process owns the server. The
-   * daemon-owned surface cannot mint one in another process and says so.
+   * A single-use pairing ticket from the store that owns the web server.
+   *
+   * `null` means the daemon is not serving one yet - the caller starts it and asks
+   * again. Async because the daemon's store lives in another process.
    */
-  mintTicket(): string | null
+  mintTicket(): Promise<string | null>
   publishNotice(notice: Notice): void
   dispose(): void
 }
@@ -43,7 +45,7 @@ export async function getOrCreateServer(
       port: Number.parseInt(parsed.port, 10) || undefined,
       hostname: parsed.hostname,
       getWsUrl: () => `${origin.replace(/^http/, 'ws')}/ws`,
-      mintTicket: () => null,
+      mintTicket: () => manager.webTicket(),
       publishNotice: (notice) => {
         void manager.webPublishNotice(notice)
       },
@@ -57,7 +59,7 @@ export async function getOrCreateServer(
     port: local.server.port,
     hostname: local.server.hostname,
     getWsUrl: () => local.getWsUrl(),
-    mintTicket: () => local.mintTicket(),
+    mintTicket: async () => local.mintTicket(),
     publishNotice: (notice) => local.publishNotice(notice),
     dispose: () => local[Symbol.dispose](),
   }
@@ -102,6 +104,37 @@ export async function handleOpenClientCommand(options?: ServerOptions): Promise<
   const message = `PTY Sessions Web Interface opened at: ${await openWebInterface(options)}`
   notifyUser(message, 'success')
   return message
+}
+
+/**
+ * A one-shot pairing link for a surface that opens an in-app pane.
+ *
+ * The ticket rides in the fragment and dies on the first exchange, so a pane can
+ * become paired while the capability token never enters a URL that a browser keeps
+ * in its history. Nothing is opened: the caller decides where the page appears.
+ *
+ * A daemon-owned web server keeps the ticket store in its own process, and it may
+ * not be serving one yet, so a null ticket is not a failure: the same start path
+ * `webOpen` uses runs once more and the ticket is asked for again.
+ */
+export async function pairTicketUrl(
+  options?: ServerOptions,
+  manager: ReturnType<typeof getPtyManager> = getPtyManager()
+): Promise<string> {
+  let server = await getOrCreateServer(options, manager)
+  let ticket = await server.mintTicket()
+  if (ticket === null) {
+    // Daemon mode, and the daemon is serving nothing yet (or it was rolled). Resetting
+    // the wrapper is a no-op for the daemon - `dispose` is empty there - and it is what
+    // makes `getOrCreateServer` call `webStart` instead of handing back the same one.
+    stopActiveServer()
+    server = await getOrCreateServer(options, manager)
+    ticket = await server.mintTicket()
+  }
+  if (ticket === null) {
+    throw new Error('the web server answered no pairing ticket, even after starting it')
+  }
+  return `${server.origin}/#pair=${ticket}`
 }
 
 export async function handleShowServerUrlCommand(options?: ServerOptions): Promise<string> {

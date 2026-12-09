@@ -38,6 +38,7 @@ const PAGE = readFileSync(new URL('src/web/client/components/pairing-required.ts
 const STATES: readonly PairingState[] = [
   'pairing-required',
   'incomplete-link',
+  'ticket-rejected',
   'server-restarted',
   'predates-pairing',
   'older-page',
@@ -65,6 +66,25 @@ describe('the state table', () => {
   it('names a restart the reload carried across', () => {
     expect(selectPairingState(probed({ restarted: true }))).toBe('server-restarted')
     expect(selectPairingState(probed({ restarted: true, pairing: true }))).toBe('server-restarted')
+  })
+
+  it('names a rejected ticket first, and says one thing for every cause', () => {
+    // The page has already tried the exchange, so this is known before any probe.
+    expect(selectPairingState(probed({ ticketFailed: true }))).toBe('ticket-rejected')
+    expect(selectPairingState(probed({ ticketFailed: true, pairing: true }))).toBe(
+      'ticket-rejected'
+    )
+    expect(selectPairingState(probed({ ticketFailed: true, restarted: true }))).toBe(
+      'ticket-rejected'
+    )
+    // The same answer for a used, an expired and a foreign ticket: the copy must
+    // not name which check failed, and it points at the surface for a new link.
+    const copy = PAIRING_COPY['ticket-rejected']
+    expect(copy.lead.toLowerCase()).toContain('the link the surface just gave you')
+    expect(copy.verdict).toContain('fresh link')
+    for (const cause of ['malformed', 'invalid', 'unknown ticket', 'not found']) {
+      expect(copy.lead.toLowerCase()).not.toContain(cause)
+    }
   })
 
   it('stays on the ordinary state for a current server', () => {

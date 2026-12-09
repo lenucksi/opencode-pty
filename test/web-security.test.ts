@@ -153,6 +153,7 @@ describe('the daemon web_start RPC', () => {
       },
       status: () => null,
       publish: () => {},
+      mintTicket: () => null,
       stop: () => {},
     }
     const handler = handlerWith(web)
@@ -169,6 +170,7 @@ describe('the daemon web_start RPC', () => {
       start: async () => 'http://127.0.0.1:2',
       status: () => null,
       publish: () => {},
+      mintTicket: () => null,
       stop: () => {},
     }
 

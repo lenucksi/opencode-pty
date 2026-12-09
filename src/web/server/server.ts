@@ -13,6 +13,7 @@ import {
 import { routes } from '../shared/routes.ts'
 import { CallbackManager } from './callback-manager.ts'
 import { handleHealth } from './handlers/health.ts'
+import { handlePairTicket } from './handlers/pair.ts'
 import { handlePairing } from './handlers/pairing.ts'
 import { getPtyManager } from '../../plugin/pty/manager.ts'
 import { getParentSessions } from './handlers/parent-sessions.ts'
@@ -325,6 +326,14 @@ export class PTYServer implements Disposable {
         // Public for the same reason as `/health`, and still behind the provenance
         // guard: the answer is small, but it is not for a foreign origin.
         [routes.pairing.path]: publicGuarded(() => handlePairing()),
+        // Also public - the tab that calls it has no token yet - and also behind the
+        // provenance guard. The ticket in the body is the credential; the token is
+        // the answer and never appears in a URL.
+        [routes.pair.path]: {
+          POST: publicGuarded((request: Request) =>
+            handlePairTicket(request, this.tickets, this.token)
+          ),
+        },
         [routes.wsTicket.path]: {
           POST: guarded(
             () => new JsonResponse({ ticket: this.mintTicket(), expiresInMs: TICKET_TTL_MS }),

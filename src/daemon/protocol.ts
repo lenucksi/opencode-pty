@@ -32,6 +32,13 @@
  * request of a v1 client, so the two cannot simply talk past each other. The
  * client keeps working against a v1 daemon (a missing token file means "no
  * handshake"), which is what keeps an upgrade from ending every session.
+ *
+ * ADDING A METHOD DOES NOT RAISE THIS. An old daemon answers `unknown method: <name>`,
+ * the caller decides what that means, and nothing already working breaks - so
+ * `web_ticket` (the daemon-side pairing ticket) left the version alone. What a
+ * missing method cannot do is work: the call that needs it turns the answer into an
+ * actionable failure naming `agentterm-admin daemon restart`, rather than reading it
+ * as "no ticket". A bump is for a change the old peer cannot survive.
  */
 export const PROTOCOL_VERSION = 2
 

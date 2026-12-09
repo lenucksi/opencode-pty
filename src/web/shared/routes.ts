@@ -19,6 +19,19 @@ export const routes = {
     methods: ['GET'] as const,
   },
   /**
+   * Exchange a one-shot pairing ticket for the capability token.
+   *
+   * A browser navigation cannot carry an `Authorization` header, and the token
+   * must not travel in a URL - so the surface that opens an in-app pane mints a
+   * single-use ticket, puts only that in the fragment, and the page exchanges it
+   * here once. The same store the WebSocket upgrade consumes from (30 s, single
+   * use), and every failure answers the same 401.
+   */
+  pair: {
+    path: '/api/pair',
+    methods: ['POST'] as const,
+  },
+  /**
    * A single-use ticket for a WebSocket upgrade.
    *
    * The capability token must not appear in a WebSocket URL - a proxy log or a

@@ -10,6 +10,7 @@
  */
 
 import { TOKEN_PREFIX } from '../../shared/token.ts'
+import { routes } from './routes.ts'
 
 /**
  * Where the pairing survives a reload, and nowhere else.
@@ -54,4 +55,45 @@ export function parsePairingToken(hash: string): string | null {
   const fragment = hash.startsWith('#') ? hash.slice(1) : hash
   const value = new URLSearchParams(fragment).get('token')
   return value?.startsWith(TOKEN_PREFIX) ? value : null
+}
+
+/**
+ * The one-shot ticket out of a `#pair=...` fragment, or null when there is none.
+ *
+ * A ticket is minted from the same bytes as a token (and carries the same prefix),
+ * so it parses the same way. It is not a credential to keep: it is exchanged once,
+ * immediately, for the token.
+ */
+export function parsePairTicket(hash: string): string | null {
+  const fragment = hash.startsWith('#') ? hash.slice(1) : hash
+  const value = new URLSearchParams(fragment).get('pair')
+  return value?.startsWith(TOKEN_PREFIX) ? value : null
+}
+
+type Fetcher = (input: string, init?: RequestInit) => Promise<Response>
+
+/**
+ * Exchange a one-shot ticket for the server's capability token.
+ *
+ * `null` for every failure - used, expired, foreign or unreachable - because the
+ * server answers them all the same way and the page must not guess which it was.
+ * It follows the fragment convention: the ticket goes in the body, the token comes
+ * back and is stored by the caller, and it is never put back in an address.
+ */
+export async function exchangePairTicket(
+  ticket: string,
+  fetcher: Fetcher = fetch
+): Promise<string | null> {
+  try {
+    const response = await fetcher(routes.pair.path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ticket }),
+    })
+    if (!response.ok) return null
+    const body = (await response.json()) as { token?: unknown }
+    return typeof body.token === 'string' && body.token.startsWith(TOKEN_PREFIX) ? body.token : null
+  } catch {
+    return null
+  }
 }

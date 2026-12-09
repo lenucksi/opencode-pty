@@ -198,6 +198,10 @@ this client speaks 2; run "agentterm-admin daemon restart" to replace the
 daemon`) instead of failing somewhere later as a missing method. The other
 direction says the same thing on the wire: a pre-2 client's first request is
 refused with `unauthenticated: …`, which names the restart command too.
+A method a newer client added is answered `unknown method` by an older daemon of
+the same version - that is why adding one does not bump the protocol version. The
+one-shot pairing link (`web_ticket`) is the first of these, and it turns that
+answer into the same restart command rather than handing out no ticket.
 See [`upgrade.md`](upgrade.md) for the full notes.
 
 ## Debugging
