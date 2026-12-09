@@ -113,7 +113,7 @@ Old sessions are gone (daemon state was in-memory).
 
 1. Start opencode with `PTY_DAEMON=1` and `autostart: true`
 2. Start a session
-3. Open the Web UI (`/pty-open-background-spy`)
+3. Open the Web UI (`/pty web`)
 
 **Expected:** Web UI shows the session. Real-time output streaming works.
 
@@ -122,7 +122,7 @@ Old sessions are gone (daemon state was in-memory).
 **Steps:**
 
 1. Start opencode with `PTY_DAEMON=1`
-2. Open the TUI panel (`/pty-sessions`)
+2. Open the TUI panel (`/pty sessions`)
 3. Start a session via the agent
 
 **Expected:** Session appears in the TUI panel. Coloured output renders.

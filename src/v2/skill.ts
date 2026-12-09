@@ -289,9 +289,9 @@ can repeat work that finished.
 ## Web UI (observer)
 
 The plugin serves a web UI so the human can watch the same sessions. Its port is
-ephemeral unless configured; use \`/pty-show-server-url\` when you need to tell
-the user where it lives, or to check a session whose ids predate the current
-boot.
+ephemeral unless configured, and you cannot run a TUI slash command yourself:
+tell the user to run \`/pty-show-server-url\` when they need the address, or to
+check a session whose ids predate the current boot.
 
 ## Quick reference
 

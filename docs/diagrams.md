@@ -18,7 +18,7 @@ sequenceDiagram
 
     Note over Plugin,WS: Plugin starts/owns the WS server and Manager
 
-    User->>Chat: Types /pty-open-background-spy
+    User->>Chat: Types /pty web
     Chat->>Core: Slash command received
     Core->>Plugin: Dispatches to registered command handler
     Plugin->>Browser: open(server.url.origin)

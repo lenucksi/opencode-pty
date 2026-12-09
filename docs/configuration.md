@@ -30,7 +30,7 @@
 | `daemonStart`       | `auto`        | `auto` starts a missing daemon; `never` makes a tool call fail with the socket path and the `agentterm-admin daemon start` command instead of creating machine state.     |
 | `idleTimeoutMs`     | `7200000`     | Idle exit for a daemon with no clients and no running sessions. A daemon with a live session never exits on idle.                                                         |
 | `stateDir`          | sessions root | Archive the daemon owns.                                                                                                                                                  |
-| `port` / `hostname` | `0` / `::1`   | The one web server the daemon starts — on demand (`/pty-show-server-url`, `agentterm web`) or at daemon start when `autostart` is set.                                    |
+| `port` / `hostname` | `0` / `::1`   | The one web server the daemon starts — on demand (`/pty url`, `agentterm web`) or at daemon start when `autostart` is set.                                                |
 | `autostart`         | `false`       | Start the web server at startup: the daemon's one when a daemon is used (`PTY_WEB_AUTOSTART`), the plugin's own otherwise. Without it the server starts on first request. |
 | `outputFiltering`   | `strip`       | Display-filter mode; see below.                                                                                                                                           |
 | `retention`         | see below     | Partial `RetentionPolicy` for the archive; omitted fields keep their default.                                                                                             |

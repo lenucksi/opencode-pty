@@ -170,7 +170,7 @@ by hand, because it needs a Claude login with usage credits; it is not part of
 CI.
 
 The recording at the top continues with the human side: the sidebar opens with
-the sessions grouped by conversation, `/pty-sessions` enlarges one into the
+the sessions grouped by conversation, `/pty sessions` enlarges one into the
 panel, `f3` gives the PTY the whole screen, and `f4` sends
 `hello world from pty entered` to a running session. The web sidebar keeps
 showing every session while this happens; clicking its `console` row shows the
@@ -214,7 +214,7 @@ before the human watching the session can see it. The plugin can handle that:
 ```
 
 `pty_spawn` accepts a per-call `filterMode` override, and the MCP route reads
-`PTY_OUTPUT_FILTER`. The web Settings dialog and the TUI `/pty-settings` page
+`PTY_OUTPUT_FILTER`. The web Settings dialog and the TUI `/pty settings` page
 expose the same switch. Only a filter whose output reaches the terminal is
 touched; control flow, command substitution, byte/follow flags and streaming
 producers such as `yes` or `tail -f` are left alone and reported instead.
@@ -291,10 +291,10 @@ See `docs/configuration.md`.
 ## Web UI & TUI panel
 
 - **Web UI**: React/ghostty-web, real-time WebSocket streaming, mouse selection, themes,
-  download, session groups, coloured output. Start with `/pty-open-background-spy`.
+  download, session groups, coloured output. Start with `/pty web`.
 - **TUI panel**: a PTY section in OpenCode's sidebar (2.0.23+), a per-conversation
-  session panel (`/pty-sessions`) with coloured output, scrollback and a command line,
-  and `/pty-settings` for build/retention, the output-filter mode, docs and licences.
+  session panel (`/pty sessions`) with coloured output, scrollback and a command line,
+  and `/pty settings` for build/retention, the output-filter mode, docs and licences.
 - **REST API + WebSocket**: see [`docs/api.md`](docs/api.md).
 - **Version identity**: `GET /api/server` and the Settings dialog show the build's
   version and the commit it was built from.

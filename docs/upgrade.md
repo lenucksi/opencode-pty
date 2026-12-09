@@ -55,6 +55,19 @@ agentterm-admin daemon restart-all
 moves it to the resolved one. This migration is time-boxed and is removed on
 2027-03-01. See [`daemon.md`](daemon.md#legacy-tmp-sockets-time-boxed).
 
+### The TUI commands are one `/pty` with subcommands
+
+`/pty` opens a picker that lists what it can do, and the word after it runs one:
+`/pty sessions`, `/pty web`, `/pty url`, `/pty filter`, `/pty scope`,
+`/pty settings`, `/pty restart`.
+
+The four that used to be their own slash commands still resolve —
+`/pty-sessions`, `/pty-filter`, `/pty-settings` and `/pty-scope` — but as
+aliases of `/pty`, so they open the picker instead of going straight to the
+panel, the prompt or the page. Use the word directly. The aliases go in 2.0;
+the palette entries (`PTYs of this session`, `Filter PTY sessions`, `Toggle
+sessions from other surfaces`, `PTY settings and help`) are unchanged.
+
 ## 1.3.0 → 1.4.0
 
 ### The web API now requires a capability token
@@ -69,7 +82,7 @@ http://127.0.0.1:<port>/#token=pty_...
 ```
 
 `agentterm web` prints that pairing URL instead of a bare address, and
-`/pty-open-background-spy` opens it. The token is kept in this tab's
+`/pty web` opens it. The token is kept in this tab's
 `sessionStorage` (never a cookie or long-lived storage), so a reload keeps
 working and a new tab starts unpaired. A `401` clears it and asks to pair again.
 
@@ -143,6 +156,6 @@ rm -rf ~/.cache/opencode/packages/@lenucksi/agentterm && opencode
 - The daemon owns **one** web server per user; the plugin, the MCP route and
   `agentterm web` ask it for the URL instead of each binding their own port.
 - The web UI address is now an OS-assigned port on `::1` unless `port` or
-  `PTY_WEB_PORT` pins one. `/pty-show-server-url` and `agentterm web` print it.
+  `PTY_WEB_PORT` pins one. `/pty url` and `agentterm web` print it.
 - `PTY_MAX_BUFFER_LINES` is gone; the buffer bound is `PTY_MAX_BUFFER_SIZE` in
   characters (`1000000`, about 1 MB for ASCII).

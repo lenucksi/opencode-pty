@@ -67,7 +67,7 @@ inventing a daemon. The default is `auto`.
 | `agentterm-admin daemon restart`     | Roll the answering daemon. No daemon answering means no start ("nothing to restart").                           |
 | `agentterm-admin daemon restart-all` | Roll every daemon that answers (useful with several runtime dirs).                                              |
 | `agentterm-admin restart`            | The session CLI's restart: connect (starting a daemon if none answers), then roll it. Ends all of its sessions. |
-| `/pty-daemon-restart` (in opencode)  | The same restart from inside a conversation; it reports old and new pid.                                        |
+| `/pty restart` (in opencode)         | The same restart from inside a conversation; it reports old and new pid.                                        |
 
 A restart ends every session the daemon owns — that is what rolling the process
 means, and why it is a deliberate command rather than something an upgrade does

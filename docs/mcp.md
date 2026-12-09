@@ -48,7 +48,7 @@ platform (linux-x64 here).
 Sessions spawned through this server carry the harness name from `initialize`
 and a group title of `Claude Code · <project>` (or the equivalent for another
 client); the web UI shows that group with the harness's own SVG beside each
-session. The OpenCode TUI hides those sessions by default — `/pty-scope` there
+session. The OpenCode TUI hides those sessions by default — `/pty scope` there
 shows everything, and the web UI's **Source** selector filters by harness.
 
 The route has no plugin options, so display-filter handling is configured through
@@ -105,7 +105,7 @@ four. Nothing is written without `--write`.
 
 The nine PTY names, arguments and result tags are the ones the OpenCode plugin
 uses — the same modules serve both routes. `pty_webui` is this route's own
-equivalent of `/pty-show-server-url`: it reports the address, it does not open a
+equivalent of `/pty url`: it reports the address, it does not open a
 browser for a headless harness.
 
 ### The skill, as a prompt, a resource or a file

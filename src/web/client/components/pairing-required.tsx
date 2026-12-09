@@ -100,8 +100,8 @@ export function PairingRequired({ fragmentPresent, restarted }: PairingRequiredP
           <ul className="pairing-list">
             <li>
               <span className="pairing-surface">OpenCode</span>{' '}
-              <code className="pairing-command">/pty-open-background-spy</code> opens this server
-              and pairs the tab.
+              <code className="pairing-command">/pty</code> lists what it can do; its web subcommand
+              opens this server and pairs the tab. The list is in <code>docs/web-ui.md</code>.
             </li>
             <li>
               <span className="pairing-surface">Terminal</span>{' '}

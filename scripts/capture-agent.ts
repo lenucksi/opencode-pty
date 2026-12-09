@@ -339,7 +339,7 @@ async function main(): Promise<void> {
   const workspace = createWorkspace({ root: WORKSPACE, label: 'capture-agent' })
   // A directory needs a `tui` entry next to its `index` to load the TUI half;
   // the harness shim only has the server half. The slash commands and the panel
-  // live in this half, so without it `/pty-sessions` does not exist.
+  // live in this half, so without it `/pty sessions` does not exist.
   await writeFile(
     join(workspace.root, 'plugin', 'tui.ts'),
     `export { default } from ${JSON.stringify(join(ROOT, 'dist', 'src', 'tui', 'index.js'))}\n`
@@ -460,7 +460,7 @@ async function main(): Promise<void> {
     console.log(`Wrote ${SIDEBAR_SHOT}`)
     await page.waitForTimeout(1_500)
 
-    await send(server.origin, id, '/pty-sessions')
+    await send(server.origin, id, '/pty sessions')
     await Bun.sleep(300)
     await send(server.origin, id, '\r')
     await waitForScreen(server.origin, id, /PTY\s+\d+\s+sessions/, 25_000)

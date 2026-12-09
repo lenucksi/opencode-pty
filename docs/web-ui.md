@@ -28,7 +28,7 @@ If you name it "task" or "process" or anything else, the agent will sometimes ru
 ### Starting the Web UI
 
 1. Run opencode with the plugin.
-2. Run slash command `/pty-open-background-spy`.
+2. Run slash command `/pty web`.
 
 This starts the daemon's web server (or reuses the one it already has) and opens
 the browser at its root.
@@ -36,7 +36,7 @@ the browser at its root.
 **There is no fixed address.** The server binds `::1` and lets the OS assign the
 port, so the URL is different on every start. Pass `port` in the plugin options or
 set `PTY_WEB_PORT` to pin a port; `PTY_WEB_HOSTNAME` moves the bind address. To
-read the address instead of guessing it, run `/pty-show-server-url`, or
+read the address instead of guessing it, run `/pty url`, or
 `agentterm web`, which prints it on stdout. A path the app does not have redirects
 to the root, so a stale bookmark or a typo still lands on the interface.
 
@@ -62,7 +62,7 @@ record also carries the API token, which is why it is 0600.
 ### Pairing and the trust boundary
 
 The API requires a capability token. Open the **pairing URL** the server prints
-(`agentterm web` prints it; the `/pty-open-background-spy` command opens it):
+(`agentterm web` prints it; the `/pty web` command opens it):
 
 ```
 http://127.0.0.1:<port>/#token=pty_...
@@ -147,7 +147,7 @@ demand, so a reload picks the new bundle up instead of the next server restart.
 ### Toasts
 
 A toast appears in the corner when the plugin's server half has something to say: a
-slash command's result (`/pty-daemon-restart`, `/pty-show-server-url`), or a roll of
+slash command's result (`/pty restart`, `/pty url`), or a roll of
 the daemon that **another** surface started — the TUI's sidebar, another browser tab.
 The message arrives over the WebSocket the page already holds, so nothing reloads.
 

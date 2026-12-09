@@ -33,6 +33,7 @@ import {
 const REPO = new URL('..', import.meta.url)
 const LOGO = readFileSync(new URL('docs/media/logo.svg', REPO), 'utf8')
 const CSS = readFileSync(new URL('src/web/client/index.css', REPO), 'utf8')
+const PAGE = readFileSync(new URL('src/web/client/components/pairing-required.tsx', REPO), 'utf8')
 
 const STATES: readonly PairingState[] = [
   'pairing-required',
@@ -109,6 +110,32 @@ describe('the copy', () => {
     expect(PAIRING_COPY['no-build'].title).toBe(PAIRING_COPY['pairing-required'].title)
     expect(PAIRING_COPY['no-build'].lead).toContain('does not report its build')
   })
+
+  it('names /pairing as a route, never as a command', () => {
+    // Every `/word` in this product is a slash command, so copy that says
+    // "asks for /pairing" sends a reader looking in `/commands` for something
+    // that is not there. The route may be named, but only with its method.
+    const strings = [
+      ...Object.values(PAIRING_COPY).flatMap((entry) => [
+        entry.title,
+        entry.lead,
+        entry.page,
+        entry.verdict,
+      ]),
+      serverLine(
+        probed({ pairing: true, serverBuild: { version: '1.4.0', commit: null, dirty: false } })
+      ),
+      serverLine(probed({ pairing: false, serverInfoStatus: 200 })),
+      serverLine(probed({ pairing: false, health: true })),
+      serverLine(probed({ pairing: false })),
+    ]
+    for (const string of strings) {
+      expect(string).not.toMatch(/(?<!GET )\/pairing\b/)
+    }
+    // And the route is still named where a reader needs it, so the fix is not
+    // "delete the word".
+    expect(PAIRING_COPY['older-page'].lead).toContain('GET /pairing')
+  })
 })
 
 describe('the server line', () => {
@@ -127,7 +154,7 @@ describe('the server line', () => {
       'a build without tokens'
     )
     expect(serverLine(probed({ pairing: false, health: true }))).toBe(
-      'agentterm, without a /pairing route'
+      'agentterm, without a pairing route'
     )
     expect(serverLine(probed({ pairing: false, health: false }))).toBe('not reporting its build')
   })
@@ -356,6 +383,26 @@ describe('the claim', () => {
     expect(texts).toHaveLength(2)
     expect(texts[0]).toBe(BRAND_NAME)
     expect(texts[1]).toBe(BRAND_CLAIM)
+  })
+})
+
+describe('the pairing page names commands this build can have', () => {
+  /** The OpenCode item: from its surface label to the end of that `<li>`. */
+  function openCodeEntry(): string {
+    const start = PAGE.indexOf('>OpenCode<')
+    expect(start).toBeGreaterThan(-1)
+    const end = PAGE.indexOf('</li>', start)
+    expect(end).toBeGreaterThan(start)
+    return PAGE.slice(start, end)
+  }
+
+  it('names /pty on the OpenCode line, not a server-half command from another build', () => {
+    // The page is served by the daemon and the slash commands live in the host's
+    // plugin half, so a fresh daemon can hand this page to an old TUI. A command
+    // named here may therefore not exist in the build reading it; `/pty` does.
+    const entry = openCodeEntry()
+    expect(entry).toContain('>/pty<')
+    expect(entry).not.toMatch(/\/pty-[a-z]/)
   })
 })
 

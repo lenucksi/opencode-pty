@@ -119,7 +119,7 @@ export const PAIRING_COPY: Record<PairingState, PairingCopy> = {
   },
   'older-page': {
     title: 'This server is older than this page',
-    lead: 'This page asks for /pairing and the server does not answer one. The page was probably served by a newer build than the server now listening on this port.',
+    lead: 'This page asks the server for its pairing document (GET /pairing) and gets none. The page was probably served by a newer build than the server now listening on this port.',
     page: 'a newer bundle than the server',
     verdict: 'restart the daemon to match this page',
   },
@@ -140,7 +140,7 @@ export function serverLine(probe: PairingProbe): string {
   }
   if (probe.pairing === null) return 'not asked yet'
   if (probe.serverInfoStatus === 200) return 'a build without tokens'
-  if (probe.health === true) return 'agentterm, without a /pairing route'
+  if (probe.health === true) return 'agentterm, without a pairing route'
   return 'not reporting its build'
 }
 

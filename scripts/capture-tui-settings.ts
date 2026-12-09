@@ -276,7 +276,7 @@ async function main(): Promise<void> {
     await waitForScreen(server.origin, id, /Ask anything|OpenCode/i, 40_000)
     await Bun.sleep(3_000)
 
-    await send(server.origin, id, '/pty-settings')
+    await send(server.origin, id, '/pty settings')
     await Bun.sleep(300)
     await send(server.origin, id, '\r')
     await waitForScreen(server.origin, id, /Output filtering/, 30_000)

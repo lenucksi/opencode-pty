@@ -47,14 +47,14 @@ poster frame; the stills `web-ui-session.png` and `web-ui-fullscreen.png` come
 from the same run. Session output comes from the canned scripts in
 `test/e2e/demo-*.py`, so that recording never contains real data.
 
-`bun run capture:tui` starts an isolated OpenCode in a PTY, opens `/pty-settings`
+`bun run capture:tui` starts an isolated OpenCode in a PTY, opens `/pty settings`
 through the web interface, and writes `docs/media/tui-demo.gif`, its poster and
 `docs/media/tui-settings.png`.
 
 `bun run capture:agent` records a real agent run: a free `opencode/*` model in an
 isolated host spawns a PTY session through the plugin, and the recording shows
 both the web sidebar growing that session and the TUI panel inspecting it —
-`/pty-sessions`, `f3` fullscreen, `f4` send and the resulting output, followed by
+`/pty sessions`, `f3` fullscreen, `f4` send and the resulting output, followed by
 a click on the same session in the web pane. The TUI sidebar is expanded in the
 same run, which needs the demo server to publish an origin record. One run
 produces `web-ui-agent.gif`, `tui-panel-demo.gif` and their stills. It needs no

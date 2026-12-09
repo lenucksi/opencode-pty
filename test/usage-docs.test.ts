@@ -245,6 +245,18 @@ describe('docs stay true to the implementation', () => {
     expect(PTY_USAGE_SKILL.content.toLowerCase()).toContain('backtracking')
   })
 
+  it('names the /pty word, not the slash commands it replaced', () => {
+    // The four slash commands are aliases of `/pty` now, and an alias opens the
+    // picker instead of the panel, prompt or page the text promised. Naming one is
+    // allowed only where the text itself calls it the old alias.
+    const removed = ['/pty-sessions', '/pty-filter', '/pty-settings', '/pty-scope']
+    for (const line of PTY_USAGE_SKILL.content.split('\n')) {
+      for (const name of removed) {
+        if (line.includes(name)) expect(line).toMatch(/old alias/i)
+      }
+    }
+  })
+
   it('keeps the documented read limit in sync with the constant', () => {
     expect(DEFAULT_READ_LIMIT).toBe(500)
     expect(PTY_USAGE_SKILL.content).toContain(String(DEFAULT_READ_LIMIT))

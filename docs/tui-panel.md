@@ -28,7 +28,7 @@ sits under `Ungrouped`. The archive in the footer stays a single count rather th
 groups: 200 sessions across 20 conversations would be a wall of headings in a ~40-column
 sidebar.
 
-`/pty-filter` narrows the list. The host's own prompt does the typing — the plugin draws no
+`/pty filter` narrows the list. The host's own prompt does the typing — the plugin draws no
 text field and handles no keys of its own — so the query is asked for from the palette or as
 a slash command and is stored with the other preferences. Matching goes through the same
 shared matcher the web sidebar uses: case-insensitively, against the conversation heading and
@@ -118,7 +118,7 @@ on disk survives and the sessions in it stay restorable.
 
 The sidebar lists this harness's PTY sessions: by default only those started
 through OpenCode, so sessions a Claude/Codex MCP client opened stay in that
-client's view and in the web UI. `/pty-scope` (also in the command palette as
+client's view and in the web UI. `/pty scope` (also in the command palette as
 _Toggle sessions from other surfaces_) shows all of them again; the choice is
 stored with the other sidebar preferences. This panel shows the ones belonging
 to **the conversation you are in** — the processes this chat started — with one
@@ -126,7 +126,7 @@ of them on screen.
 It claims OpenCode's `session.panel` slot, the same place its own Review and Files views
 live.
 
-Open it from the command palette or with `/pty-sessions`. It lists this conversation's
+Open it from the command palette or with `/pty sessions`. It lists this conversation's
 processes only, so a conversation that started none says so rather than showing an empty
 box.
 
@@ -182,7 +182,7 @@ failing.
 
 ![The TUI settings and help page, shown in the web terminal](media/tui-settings.png)
 
-`/pty-settings` (palette id `opencode-pty.settings`) opens a full-screen plugin
+`/pty settings` (palette id `opencode-pty.settings`) opens a full-screen plugin
 page. It carries the web view's settings/help content into the TUI:
 
 - build version and commit, and the archive retention policy;
