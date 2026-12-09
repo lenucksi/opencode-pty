@@ -296,9 +296,10 @@ See `docs/configuration.md`.
   session panel (`/pty sessions`) with coloured output, scrollback and a command line,
   and `/pty settings` for build/retention, the output-filter mode, docs and licences.
 - **Desktop app**: an experimental GUI part adds one command, **View → Open PTY
-  sessions**, which starts the web interface and opens the paired page in your system
-  browser — the capability token never reaches the app. Install it in the global
-  `opencode.json(c)`; see [`docs/desktop.md`](docs/desktop.md).
+  sessions**, which starts the web interface and opens the paired page in the app's own
+  pane when the app has one, else in your system browser — the capability token never
+  reaches the app. Install it in the global `opencode.json(c)`; see
+  [`docs/desktop.md`](docs/desktop.md).
 - **REST API + WebSocket**: see [`docs/api.md`](docs/api.md).
 - **Version identity**: `GET /api/server` and the Settings dialog show the build's
   version and the commit it was built from.

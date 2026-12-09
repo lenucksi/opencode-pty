@@ -119,6 +119,8 @@ describe('the ./gui-experimental export', () => {
     const provided = new Map<string, unknown>([
       ['@opencode/plugin/gui', await import('@opencode/plugin/gui')],
       ['@opencode/plugin/rpc', await import('@opencode/plugin/rpc')],
+      // The window modules the app provides; the pane's token is one of them.
+      ['@opencode/plugin/gui/browser', await import('@opencode/plugin/gui/browser')],
     ])
     const sandbox = (specifier: string): unknown => {
       const module = provided.get(specifier)
@@ -146,16 +148,51 @@ describe('the command the GUI registers', () => {
     readonly variant?: string
   }
 
-  /** A window, as far as this entry touches it: one registry, one toast corner, one client. */
-  function fakeWindow(webOpen: () => Promise<unknown>): {
+  /** The link `webPairTicket` answers: a ticket in the fragment, never a token. */
+  const PAIR_URL = 'http://127.0.0.1:1/#pair=ticket-1'
+
+  interface Pane {
+    readonly status: 'active' | 'inactive' | 'pending'
+    readonly canOpen: boolean
+  }
+
+  /** A window, as far as this entry touches it: registries, toasts, the client, sessions, the pane. */
+  function fakeWindow(options: {
+    readonly ticket?: () => Promise<{ url: string }>
+    readonly pane?: Pane
+    readonly session?: object
+  }): {
     readonly ctx: WindowContext
     readonly added: { registry: unknown; item: unknown }[]
     readonly toasts: Shown[]
-    readonly opened: { count: number }
+    readonly seen: {
+      tickets: number
+      webOpens: number
+      paneOpens: string[]
+      external: string[]
+    }
   } {
     const added: { registry: unknown; item: unknown }[] = []
     const toasts: Shown[] = []
-    const opened = { count: 0 }
+    const seen = { tickets: 0, webOpens: 0, paneOpens: [] as string[], external: [] as string[] }
+    const session = options.session
+    const pane = options.pane
+    const live = (): unknown => {
+      if (pane === undefined || pane.status !== 'active')
+        return { status: pane?.status ?? 'inactive' }
+      return {
+        status: 'active',
+        generation: 1,
+        value: {
+          attached: () => pane.canOpen,
+          canOpen: () => pane.canOpen,
+          open: (_session: unknown, url: string) => {
+            seen.paneOpens.push(url)
+          },
+          openFile: () => {},
+        },
+      }
+    }
     const ctx = {
       add: (registry: unknown, item: unknown) => {
         added.push({ registry, item })
@@ -168,50 +205,109 @@ describe('the command the GUI registers', () => {
       },
       client: {
         rpc: () => ({
+          webPairTicket: async () => {
+            seen.tickets += 1
+            return await (options.ticket ?? (async () => ({ url: PAIR_URL })))()
+          },
           webOpen: async () => {
-            opened.count += 1
-            return await webOpen()
+            seen.webOpens += 1
+            return { origin: 'http://127.0.0.1:1' }
           },
         }),
       },
+      sessions: {
+        current: () => session,
+        list: () => (session === undefined ? [] : [session]),
+      },
+      use: () => live,
+      system: {
+        openExternal: (url: string) => {
+          seen.external.push(url)
+        },
+      },
     }
-    return { ctx: ctx as unknown as WindowContext, added, toasts, opened }
+    return { ctx: ctx as unknown as WindowContext, added, toasts, seen }
+  }
+
+  /** The one command, installed and ready to run. */
+  async function run(options: Parameters<typeof fakeWindow>[0]) {
+    const window = fakeWindow(options)
+    install(window.ctx)
+    const command = window.added[0]?.item as { run: () => Promise<void> }
+    await command.run()
+    return window
   }
 
   it('publishes one palette command for the web interface', () => {
-    const { ctx, added } = fakeWindow(async () => ({ origin: 'http://127.0.0.1:1' }))
+    const { ctx, added } = fakeWindow({})
     install(ctx)
     expect(added.map((entry) => (entry.registry as { id?: string }).id)).toEqual([Command.id])
     expect(added[0]?.item).toMatchObject({ id: 'open', group: 'View' })
   })
 
-  it('says it opened, and never repeats the address it was given', async () => {
-    const { ctx, added, toasts, opened } = fakeWindow(async () => ({
-      origin: 'http://127.0.0.1:1',
-    }))
-    install(ctx)
-    const command = added[0]?.item as { run: () => Promise<void> }
-    await command.run()
+  it('opens the one-shot link in the app pane, and never asks webOpen', async () => {
+    const { toasts, seen } = await run({
+      session: { key: 'sidecar\nses_1', id: 'ses_1', tab: 'tab_1' },
+      pane: { status: 'active', canOpen: true },
+    })
 
-    expect(opened.count).toBe(1)
+    expect(seen.tickets).toBe(1)
+    expect(seen.paneOpens).toEqual([PAIR_URL])
+    expect(seen.webOpens).toBe(0)
+    expect(seen.external).toEqual([])
     expect(toasts.map((toast) => toast.variant)).toEqual(['success'])
-    // The pairing URL carries the capability token in its fragment; a toast is stored,
-    // logged and shown, so the address must not be in it.
+    // The toast is stored and shown; the link may carry a ticket but never the token.
     expect(JSON.stringify(toasts)).not.toContain('127.0.0.1')
   })
 
-  it('reports a failure the server raised, and opens nothing', async () => {
-    const { ctx, added, toasts } = fakeWindow(async () => {
-      throw new Error('no port could be bound')
-    })
-    install(ctx)
-    const command = added[0]?.item as { run: () => Promise<void> }
-    await command.run()
+  it('falls back to the system browser with the same one-shot link', async () => {
+    const cases = [
+      {
+        label: 'no session is open',
+        session: undefined,
+        pane: { status: 'active', canOpen: true },
+      },
+      { label: 'the app has no pane', session: {}, pane: { status: 'inactive', canOpen: true } },
+      {
+        label: 'the pane is still loading',
+        session: {},
+        pane: { status: 'pending', canOpen: true },
+      },
+      { label: 'the pane cannot open it', session: {}, pane: { status: 'active', canOpen: false } },
+    ] as const
 
+    for (const { label, session, pane } of cases) {
+      const { toasts, seen } = await run({ session, pane: pane as Pane })
+
+      expect([label, seen.external]).toEqual([label, [PAIR_URL]])
+      expect([label, seen.paneOpens]).toEqual([label, []])
+      expect([label, seen.webOpens]).toEqual([label, 0])
+      // What the system opener receives is a single-use link, not a token.
+      expect(seen.external[0]).toContain('#pair=')
+      expect(seen.external[0]).not.toContain('token')
+      expect(toasts.map((toast) => toast.variant)).toEqual(['success'])
+      expect(JSON.stringify(toasts)).not.toContain('127.0.0.1')
+    }
+  })
+
+  it('reports a failure the server raised, and opens nothing', async () => {
+    const message =
+      'this daemon is from before one-shot pairing tickets; run "agentterm-admin daemon restart" to replace it'
+    const { toasts, seen } = await run({
+      ticket: async () => {
+        throw new Error(message)
+      },
+      session: {},
+      pane: { status: 'active', canOpen: true },
+    })
+
+    expect(seen.paneOpens).toEqual([])
+    expect(seen.external).toEqual([])
+    expect(seen.webOpens).toBe(0)
     expect(toasts).toEqual([
       {
         title: 'PTY sessions could not be opened',
-        description: 'no port could be bound',
+        description: message,
         variant: 'error',
       },
     ])
