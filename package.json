@@ -177,7 +177,7 @@
     }
   },
   "overrides": {
-    "@babel/core": "7.29.17",
+    "@babel/core": "8.1.5",
     "seroval": "1.6.11",
     "ip-address": "10.7.7",
     "body-parser": "2.4.0",
