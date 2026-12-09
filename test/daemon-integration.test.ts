@@ -95,6 +95,22 @@ describe('Daemon Integration', () => {
     client.disconnect()
   })
 
+  // One daemon serves every project, and each project's plugin asks for the web
+  // URL at boot - concurrently. Before the in-flight guard, every caller saw an
+  // empty slot and bound its own server: four projects, four ports, one process.
+  it('answers concurrent web_start calls with one server', async () => {
+    const clients = Array.from({ length: 4 }, () => new PtyClient({ socketPath, stateDir }))
+    await Promise.all(clients.map((client) => client.connect()))
+
+    try {
+      const origins = await Promise.all(clients.map((client) => client.webStart({})))
+      expect(new Set(origins).size).toBe(1)
+      for (const origin of origins) expect(origin).toMatch(/^http:\/\/(127\.0\.0\.1|\[::1\]):\d+$/)
+    } finally {
+      for (const client of clients) client.disconnect()
+    }
+  })
+
   it('resizes a session', async () => {
     const client = new PtyClient({ socketPath, stateDir })
     await client.connect()

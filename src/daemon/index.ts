@@ -332,12 +332,32 @@ if (restored.length > 0) {
  * process and one variable, which is what makes "one URL" true.
  */
 let webServer: PTYServer | null = null
+/**
+ * The start that is in flight, if any.
+ *
+ * One daemon serves every project, and the plugin of each project asks for the
+ * URL at boot - concurrently. A guard on the finished server alone let each of
+ * them see an empty slot and bind its own: four projects produced four servers on
+ * four ports in one process, and "one URL" stopped being true. Concurrent callers
+ * wait for the same start instead.
+ */
+let webStarting: Promise<PTYServer> | null = null
+
 const web: WebControl = {
   async start(options) {
     if (webServer !== null) return webServer.origin
-    webServer = await PTYServer.createServer(options)
-    logPtyEvent('info', 'web server started', { url: webServer.origin })
-    return webServer.origin
+    if (webStarting === null) webStarting = PTYServer.createServer(options)
+    const pending = webStarting
+    try {
+      const server = await pending
+      webServer = server
+      logPtyEvent('info', 'web server started', { url: server.origin })
+      return server.origin
+    } finally {
+      // Only the caller that started this attempt clears it; a later caller then
+      // retries, which is what a failed bind should get.
+      if (webStarting === pending) webStarting = null
+    }
   },
   status: () => webServer?.origin ?? null,
   publish: (notice) => webServer?.publishNotice(notice as Notice),
