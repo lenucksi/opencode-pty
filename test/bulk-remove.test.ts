@@ -241,7 +241,9 @@ describe('a removal request is rejected rather than guessed at', () => {
 
     const response = await bulkRemoveSessions(request({ ids: ['pty_1', 'pty_2'] }))
 
-    expect(spy).toHaveBeenCalledWith(['pty_1', 'pty_2'])
+    // The origin travels with the call: the audit trail has to say a browser
+    // asked, not a plugin.
+    expect(spy).toHaveBeenCalledWith(['pty_1', 'pty_2'], 'web')
     expect(await response.json()).toEqual({
       removed: ['pty_1'],
       killed: ['pty_2'],

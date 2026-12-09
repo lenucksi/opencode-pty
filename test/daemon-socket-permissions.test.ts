@@ -19,12 +19,20 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { diagnose } from '../src/admin/doctor.ts'
-import { ensurePrivateDirectory, startDaemon } from '../src/client/daemon-start.ts'
+import {
+  daemonTokenPath,
+  ensurePrivateDirectory,
+  readDaemonToken,
+  socketIsYoung,
+  startDaemon,
+  writeDaemonToken,
+} from '../src/client/daemon-start.ts'
 import { PtyClient } from '../src/client/pty-client.ts'
 
 const dirs: string[] = []
@@ -273,5 +281,69 @@ describe('doctor socket permissions', () => {
       if (previous === undefined) delete process.env.PTY_RUNTIME_DIR
       else process.env.PTY_RUNTIME_DIR = previous
     }
+  })
+})
+
+describe('the daemon token file', () => {
+  it('is written 0600 and replaces a leftover instead of trusting it', () => {
+    const dir = caseDir()
+    const socket = join(dir, 'ptyd.sock')
+    const path = daemonTokenPath(socket)
+    writeFileSync(path, 'stale-token', { mode: 0o644 })
+    chmodSync(path, 0o644)
+
+    writeDaemonToken(path, 'fresh-token')
+
+    expect(readFileSync(path, 'utf8')).toBe('fresh-token')
+    expect(modeOf(path)).toBe(0o600)
+    expect(readDaemonToken(socket)).toBe('fresh-token')
+  })
+
+  it('refuses a symlink in place of the token, and does not touch its target', () => {
+    const dir = caseDir()
+    const socket = join(dir, 'ptyd.sock')
+    const target = join(dir, 'someone-elses-token')
+    writeFileSync(target, 'not-ours')
+    symlinkSync(target, daemonTokenPath(socket))
+
+    expect(() => readDaemonToken(socket)).toThrow(/symbolic link/)
+    expect(() => writeDaemonToken(daemonTokenPath(socket), 'fresh-token')).toThrow(/symbolic link/)
+    expect(readFileSync(target, 'utf8')).toBe('not-ours')
+  })
+
+  it('answers null for a missing or empty token, which is an old daemon', () => {
+    const dir = caseDir()
+    const socket = join(dir, 'ptyd.sock')
+
+    expect(readDaemonToken(socket)).toBeNull()
+    writeFileSync(daemonTokenPath(socket), '\n')
+    expect(readDaemonToken(socket)).toBeNull()
+  })
+
+  it('treats a directory where the token belongs as no token at all', () => {
+    const dir = caseDir()
+    const socket = join(dir, 'ptyd.sock')
+    mkdirSync(daemonTokenPath(socket))
+
+    // Reading a directory is not a token; writing one there is a hard failure,
+    // because it means the path the daemon publishes is not a file.
+    expect(readDaemonToken(socket)).toBeNull()
+    expect(() => writeDaemonToken(daemonTokenPath(socket), 'fresh-token')).toThrow()
+  })
+})
+
+describe('the socket helpers', () => {
+  it('reports a missing socket as not young', () => {
+    expect(socketIsYoung(join(caseDir(), 'nothing.sock'))).toBe(false)
+  })
+
+  it('refuses a path that exists as a file instead of a directory', () => {
+    const dir = caseDir()
+    const file = join(dir, 'not-a-dir')
+    writeFileSync(file, 'x')
+
+    // `mkdirSync` is what refuses it (EEXIST); the isDirectory branch behind it
+    // is defensive, for a path that changes between the two calls.
+    expect(() => ensurePrivateDirectory(file)).toThrow()
   })
 })

@@ -89,13 +89,17 @@ silently.
 
 ### Single owner
 
-Three files make "one daemon per machine and archive" true:
+Four files make "one daemon per machine and archive" true:
 
 - `ptyd.sock` — the one path. A daemon that finds a live socket there exits
   instead of stealing it. A stale one is removed, but only after a connect has
   proved nobody answers, and only when the file is older than the bind window.
 - `ptyd.pid` — the pid of the daemon that owns the socket, written `0600` when
   it binds and removed when it stops, and only by the daemon that owns the path.
+- `ptyd.token` — the capability token for this daemon generation, `0600`, minted
+  per start and removed with the socket by the daemon that owns the path. Every
+  client presents it in an `authenticate` frame before its first request; see
+  [`security.md`](security.md#daemon-handshake).
 - `ptyd.owner.json` in the state directory — the daemon that owns the archive
   root. The socket and the archive are different keys: a second
   `XDG_RUNTIME_DIR` (ssh without `pam_systemd`, a container, a login shell) can
@@ -135,7 +139,8 @@ pass `--socket PATH` to `agentterm-admin`.
 The socket sits in a directory created or corrected to `0700`, owned by this user,
 and the socket file itself is chmod'ed to `0600` (`ensurePrivateDirectory`,
 `lockDownSocket`). A symlinked socket or socket directory is refused rather than
-followed. `agentterm-admin doctor` reports the socket's mode and owner and redacts
+followed. The daemon's capability token lives beside it as `ptyd.token`, also
+`0600`. `agentterm-admin doctor` reports the socket's mode and owner and redacts
 the token. See [`security.md`](security.md).
 
 ## State directory
@@ -163,10 +168,13 @@ agentterm-admin daemon restart
 ```
 
 That ends every session the daemon owns, so do it at a moment you choose. A
-plugin that meets a daemon speaking another protocol version logs a warning
-("the daemon speaks another version of the protocol") rather than failing
-somewhere later as a missing method. See [`upgrade.md`](upgrade.md) for the full
-1.2.1 → 1.3.0 note.
+plugin that meets a daemon speaking another protocol version logs a warning that
+names that command and both versions (`the daemon speaks protocol version 1,
+this client speaks 2; run "agentterm-admin daemon restart" to replace the
+daemon`) instead of failing somewhere later as a missing method. The other
+direction says the same thing on the wire: a pre-2 client's first request is
+refused with `unauthenticated: …`, which names the restart command too.
+See [`upgrade.md`](upgrade.md) for the full notes.
 
 ## Debugging
 

@@ -62,7 +62,7 @@ async function infoFor(socketPath: string): Promise<DaemonInfo> {
   }
   if (!(await socketAnswers(socketPath))) return info
   info.answering = true
-  const client = new PtyClient({ socketPath, allowStart: false })
+  const client = new PtyClient({ socketPath, allowStart: false, origin: 'admin' })
   try {
     await client.connect()
     const [ping, server, stateDir] = await Promise.all([
@@ -95,7 +95,7 @@ async function waitForStop(socketPath: string, timeoutMs = 10_000): Promise<bool
 async function stopAt(socketPath: string, timeoutMs: number): Promise<{ pid: number | null }> {
   const info = await infoFor(socketPath)
   if (!info.answering) return { pid: null }
-  const client = new PtyClient({ socketPath, allowStart: false })
+  const client = new PtyClient({ socketPath, allowStart: false, origin: 'admin' })
   try {
     await client.connect()
     await client.shutdown().catch(() => {

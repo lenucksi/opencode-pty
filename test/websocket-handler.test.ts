@@ -153,7 +153,7 @@ describe('handleWebSocketMessage', () => {
       JSON.stringify({ type: 'input', sessionId: 'pty_abc', data: 'hello\n' })
     )
 
-    expect(writeSpy).toHaveBeenCalledWith('pty_abc', 'hello\n')
+    expect(writeSpy).toHaveBeenCalledWith('pty_abc', 'hello\n', 'web')
   })
 
   it('resizes a session silently on success', async () => {
@@ -165,7 +165,7 @@ describe('handleWebSocketMessage', () => {
       JSON.stringify({ type: 'resize', sessionId: 'pty_abc', cols: 80, rows: 24 })
     )
 
-    expect(resizeSpy).toHaveBeenCalledWith('pty_abc', 80, 24)
+    expect(resizeSpy).toHaveBeenCalledWith('pty_abc', 80, 24, 'web')
     expect(sent).toHaveLength(0)
   })
 
@@ -230,7 +230,8 @@ describe('handleWebSocketMessage', () => {
     await new Promise(setImmediate)
 
     expect(spawnSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ command: 'echo', args: ['hi'], subscribe: true })
+      expect.objectContaining({ command: 'echo', args: ['hi'], subscribe: true }),
+      'web'
     )
     expect(subscribed).toEqual(['session:pty_new'])
     expect(sent.at(-1)).toEqual<WSMessageServerSubscribedSession>({

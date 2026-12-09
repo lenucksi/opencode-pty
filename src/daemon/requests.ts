@@ -7,6 +7,7 @@
  * itself is about being a daemon.
  */
 
+import { parseOrigin } from '../plugin/pty/audit.ts'
 import { manager } from '../plugin/pty/manager.ts'
 import type {
   PersistedSession,
@@ -78,8 +79,17 @@ export function createRequestHandler(
       protocolVersion: PROTOCOL_VERSION,
     }),
     list: () => manager.list(),
-    spawn: (params) => manager.spawn(spawnFrom(params)),
-    write: (params) => ({ success: manager.write(params.id as string, params.data as string) }),
+    // The origin travels with the request: one daemon serves the plugin, the MCP
+    // route, the web page and the admin CLI at once, and the trail has to say
+    // which of them asked.
+    spawn: (params) => manager.spawn(spawnFrom(params), parseOrigin(params.origin)),
+    write: (params) => ({
+      success: manager.write(
+        params.id as string,
+        params.data as string,
+        parseOrigin(params.origin)
+      ),
+    }),
     read: (params) =>
       manager.read(
         params.id as string,
@@ -87,9 +97,20 @@ export function createRequestHandler(
         params.limit as number,
         params.budget as number
       ),
-    kill: (params) => ({ success: manager.kill(params.id as string, params.cleanup as boolean) }),
+    kill: (params) => ({
+      success: manager.kill(
+        params.id as string,
+        params.cleanup as boolean,
+        parseOrigin(params.origin)
+      ),
+    }),
     resize: (params) => ({
-      success: manager.resize(params.id as string, params.cols as number, params.rows as number),
+      success: manager.resize(
+        params.id as string,
+        params.cols as number,
+        params.rows as number,
+        parseOrigin(params.origin)
+      ),
     }),
     heartbeat: (_params, socket) => {
       for (const client of clients.values()) {
@@ -136,10 +157,11 @@ export function createRequestHandler(
     // still held. Returning what this daemon ACTUALLY lost at its own startup keeps a
     // genuine restart notice intact without ever changing state on a read.
     load_persisted_sessions: () => startupLost,
-    bulk_remove: (params) => manager.bulkRemove(params.ids as string[]),
-    restore_sessions: (params) => manager.restoreSessions(params.ids as string[]),
-    clear_all_sessions: () => {
-      manager.clearAllSessions()
+    bulk_remove: (params) => manager.bulkRemove(params.ids as string[], parseOrigin(params.origin)),
+    restore_sessions: (params) =>
+      manager.restoreSessions(params.ids as string[], parseOrigin(params.origin)),
+    clear_all_sessions: (params) => {
+      manager.clearAllSessions(parseOrigin(params.origin))
       return { ok: true }
     },
     note_client_size: (params) => {

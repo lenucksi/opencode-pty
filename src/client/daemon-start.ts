@@ -123,6 +123,56 @@ export function lockDownSocket(socketPath: string): void {
   }
 }
 
+/** The token file a daemon publishes beside its socket, and only this account reads. */
+export function daemonTokenPath(socketPath: string): string {
+  return join(dirname(socketPath), 'ptyd.token')
+}
+
+/**
+ * Write the daemon's fresh capability token where a same-uid client can read it.
+ *
+ * A leftover file is replaced, never trusted: a token that outlived its daemon
+ * would authenticate against the next one. `wx` is what makes the write atomic,
+ * and the mode and owner are verified afterwards so a file this account cannot
+ * keep private is not served from at all.
+ */
+export function writeDaemonToken(path: string, token: string): void {
+  assertNotSymlink(path)
+  try {
+    unlinkSync(path)
+  } catch {
+    // Missing is the normal case on a fresh start.
+  }
+  writeFileSync(path, token, { flag: 'wx', mode: 0o600 })
+  chmodSync(path, 0o600)
+  const info = statSync(path)
+  const uid = currentUid()
+  if ((info.mode & 0o777) !== 0o600) {
+    throw new Error(`${path} has mode ${formatPermissionBits(info.mode)} after write; expected 600`)
+  }
+  if (uid !== null && info.uid !== uid) {
+    throw new Error(`${path} is owned by uid ${info.uid}, expected ${uid}`)
+  }
+}
+
+/**
+ * The token a daemon published beside its socket.
+ *
+ * Null means there is no file, which is an old daemon: it predates the handshake
+ * and must keep working. A symlink is refused rather than followed - it is a
+ * redirect to somebody else's token, not this daemon's.
+ */
+export function readDaemonToken(socketPath: string): string | null {
+  const path = daemonTokenPath(socketPath)
+  assertNotSymlink(path)
+  try {
+    const token = readFileSync(path, 'utf8').trim()
+    return token === '' ? null : token
+  } catch {
+    return null
+  }
+}
+
 /** The pid a file names, if it names one. */
 export function readPid(path: string): number | null {
   try {

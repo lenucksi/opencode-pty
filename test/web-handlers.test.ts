@@ -4,7 +4,7 @@ import { manager } from '../src/plugin/pty/manager.ts'
 import * as managerModule from '../src/plugin/pty/manager.ts'
 import { setParentSessionTitleResolver } from '../src/plugin/pty/parent-session-title.ts'
 import { setWebPolicyAuthorizer } from '../src/web/server/web-policy.ts'
-import { currentBuildInfo, resetBuildInfoCache } from '../src/plugin/pty/read-build-info.ts'
+import { currentBuildInfo } from '../src/plugin/pty/read-build-info.ts'
 import { describeBuild } from '../src/shared/build-info.ts'
 import type { Notice } from '../src/shared/notice.ts'
 import { setNoticeEmitter } from '../src/v2/rpc.ts'
@@ -217,7 +217,8 @@ describe('session handlers', () => {
         workdir: '/tmp',
         timeoutSeconds: 10,
         parentSessionId: 'web-api',
-      })
+      }),
+      'web'
     )
   })
 
@@ -307,7 +308,7 @@ describe('session handlers', () => {
       } as unknown as BunRequest<typeof routes.session.input.path>
 
       const response = await sendInput(request)
-      expect(writeSpy).toHaveBeenCalledWith('pty_web', 'hello')
+      expect(writeSpy).toHaveBeenCalledWith('pty_web', 'hello', 'web')
       expect(await response.json()).toEqual({ success: true })
     })
   })
@@ -317,7 +318,7 @@ describe('session handlers', () => {
     const response = await cleanupSession({
       params: { id: 'pty_web' },
     } as unknown as BunRequest<typeof routes.session.cleanup.path>)
-    expect(killSpy).toHaveBeenCalledWith('pty_web', true)
+    expect(killSpy).toHaveBeenCalledWith('pty_web', true, 'web')
     expect(await response.json()).toEqual({ success: true })
 
     spyOn(manager, 'kill').mockReturnValue(false)
@@ -332,7 +333,7 @@ describe('session handlers', () => {
     const response = await killSession({
       params: { id: 'pty_web' },
     } as unknown as BunRequest<typeof routes.session.path>)
-    expect(killSpy).toHaveBeenCalledWith('pty_web')
+    expect(killSpy).toHaveBeenCalledWith('pty_web', false, 'web')
     expect(await response.json()).toEqual({ success: true })
 
     spyOn(manager, 'kill').mockReturnValue(false)
@@ -468,7 +469,6 @@ describe('handleServerInfo', () => {
   it('reports which build is running, not which one the bundle was built from', async () => {
     // The client's bundle can be older than the server it is talking to. Serving
     // the server's own build identity is the only answer that stays true.
-    resetBuildInfoCache()
     const payload = (await (await handleServerInfo(fakeServer)).json()) as {
       build: ReturnType<typeof currentBuildInfo>
     }

@@ -1,5 +1,43 @@
 # Upgrading
 
+## 1.4.0 → next release (protocol 2)
+
+### The daemon socket requires a handshake
+
+The daemon mints a capability token per start, writes it as `ptyd.token` (mode
+`0600`) beside the socket, and requires every client to present it before its
+first request:
+
+```
+{"method":"authenticate","params":{"token":"pty_..."}}   →  {"method":"authenticated"}
+```
+
+Anything else is answered with `{"error":"unauthenticated: ..."}` and the
+connection is closed; an unauthenticated connection that stays silent is closed
+after 2 s. The client reads the token from that file itself, so no configuration
+changes and no token is passed on a command line.
+
+Updating the package does not update a daemon that is already running, so a new
+client can meet the old one. Both directions are covered:
+
+- **New client, old daemon (no `ptyd.token`)** — the client sends no handshake and
+  keeps working as before. It logs a warning naming
+  `agentterm-admin daemon restart`, and the old daemon keeps answering every
+  request it knows.
+- **Old client, new daemon** — the old client's first request is refused with
+  `unauthenticated: ...`, naming the same command. Roll the daemon to fix it:
+
+  ```bash
+  agentterm-admin daemon restart
+  ```
+
+  That ends every session the daemon owns, so do it at a moment you choose.
+
+The token is per daemon start: a restart rotates it, and anything holding the old
+one is refused. It never appears in a log, in `doctor` output, in a notice, in an
+error message, in an argv or in the owner record. For what the token does and does
+not protect against, see [`security.md`](security.md#daemon-handshake).
+
 ## 1.3.0 → 1.4.0
 
 ### The web API now requires a capability token

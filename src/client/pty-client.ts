@@ -23,6 +23,7 @@ import type {
   RestoreSessionsResult,
   SpawnOptions,
 } from '../plugin/pty/types.ts'
+import type { AuditOrigin } from '../plugin/pty/audit.ts'
 import { PtyClientTransport, type PtyClientOptions } from './pty-client-transport.ts'
 
 export type { PtyClientOptions }
@@ -48,12 +49,19 @@ export interface PtySessionStore {
 
 export class PtyClient extends PtyClientTransport {
   /** The PTYManager surface, one request per call. */
-  async spawn(opts: SpawnOptions): Promise<PTYSessionInfo> {
-    return this.request<PTYSessionInfo>('spawn', opts)
+  async spawn(opts: SpawnOptions, origin?: AuditOrigin): Promise<PTYSessionInfo> {
+    return this.request<PTYSessionInfo>('spawn', {
+      ...opts,
+      origin: origin ?? this.defaultOrigin,
+    })
   }
 
-  async write(id: string, data: string): Promise<boolean> {
-    const r = await this.request<{ success?: boolean }>('write', { id, data })
+  async write(id: string, data: string, origin?: AuditOrigin): Promise<boolean> {
+    const r = await this.request<{ success?: boolean }>('write', {
+      id,
+      data,
+      origin: origin ?? this.defaultOrigin,
+    })
     return r?.success ?? false
   }
 
@@ -90,13 +98,22 @@ export class PtyClient extends PtyClientTransport {
     return this.request<PTYSessionInfo | null>('get', { id })
   }
 
-  async kill(id: string, cleanup = false): Promise<boolean> {
-    const r = await this.request<{ success?: boolean }>('kill', { id, cleanup })
+  async kill(id: string, cleanup = false, origin?: AuditOrigin): Promise<boolean> {
+    const r = await this.request<{ success?: boolean }>('kill', {
+      id,
+      cleanup,
+      origin: origin ?? this.defaultOrigin,
+    })
     return r?.success ?? false
   }
 
-  async resize(id: string, cols?: number, rows?: number): Promise<boolean> {
-    const r = await this.request<{ success?: boolean }>('resize', { id, cols, rows })
+  async resize(id: string, cols?: number, rows?: number, origin?: AuditOrigin): Promise<boolean> {
+    const r = await this.request<{ success?: boolean }>('resize', {
+      id,
+      cols,
+      rows,
+      origin: origin ?? this.defaultOrigin,
+    })
     return r?.success ?? false
   }
 
@@ -212,16 +229,22 @@ export class PtyClient extends PtyClientTransport {
     return this.request<PersistedSession[]>('load_persisted_sessions')
   }
 
-  async bulkRemove(ids: string[]): Promise<BulkRemoveResult> {
-    return this.request<BulkRemoveResult>('bulk_remove', { ids })
+  async bulkRemove(ids: string[], origin?: AuditOrigin): Promise<BulkRemoveResult> {
+    return this.request<BulkRemoveResult>('bulk_remove', {
+      ids,
+      origin: origin ?? this.defaultOrigin,
+    })
   }
 
-  async restoreSessions(ids: string[]): Promise<RestoreSessionsResult> {
-    return this.request<RestoreSessionsResult>('restore_sessions', { ids })
+  async restoreSessions(ids: string[], origin?: AuditOrigin): Promise<RestoreSessionsResult> {
+    return this.request<RestoreSessionsResult>('restore_sessions', {
+      ids,
+      origin: origin ?? this.defaultOrigin,
+    })
   }
 
-  async clearAllSessions(): Promise<void> {
-    await this.request('clear_all_sessions')
+  async clearAllSessions(origin?: AuditOrigin): Promise<void> {
+    await this.request('clear_all_sessions', { origin: origin ?? this.defaultOrigin })
   }
 
   noteClientSize(cols: number, rows: number): void {

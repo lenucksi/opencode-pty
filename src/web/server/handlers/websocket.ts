@@ -140,7 +140,7 @@ class WebSocketHandler {
         await policy.checkWorkdir(message.workdir)
       }
 
-      const sessionInfo = await getPtyManager().spawn(message)
+      const sessionInfo = await getPtyManager().spawn(message, 'web')
       if (message.subscribe) {
         await this.handleSubscribe(ws, { type: 'subscribe', sessionId: sessionInfo.id })
       }
@@ -154,7 +154,7 @@ class WebSocketHandler {
   }
 
   private async handleInput(message: WSMessageClientInput): Promise<void> {
-    await getPtyManager().write(message.sessionId, message.data)
+    await getPtyManager().write(message.sessionId, message.data, 'web')
   }
 
   private async handleResize(
@@ -165,7 +165,12 @@ class WebSocketHandler {
     // server learns how big a human's terminal pane is, and a later agent-spawned
     // session should inherit that rather than a constant.
     getPtyManager().noteClientSize(message.cols, message.rows)
-    const resized = await getPtyManager().resize(message.sessionId, message.cols, message.rows)
+    const resized = await getPtyManager().resize(
+      message.sessionId,
+      message.cols,
+      message.rows,
+      'web'
+    )
     if (!resized) {
       const error: WSMessageServerError = {
         type: 'error',

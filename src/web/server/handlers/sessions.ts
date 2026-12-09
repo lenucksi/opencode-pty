@@ -45,16 +45,19 @@ export async function createSession(req: Request) {
       await policy.checkWorkdir(body.workdir)
     }
 
-    const session = await getPtyManager().spawn({
-      command: body.command,
-      args,
-      title: body.description,
-      description: body.description,
-      workdir: body.workdir,
-      timeoutSeconds: body.timeoutSeconds,
-      raw: body.raw,
-      parentSessionId: WEB_API_PARENT_SESSION_ID,
-    })
+    const session = await getPtyManager().spawn(
+      {
+        command: body.command,
+        args,
+        title: body.description,
+        description: body.description,
+        workdir: body.workdir,
+        timeoutSeconds: body.timeoutSeconds,
+        raw: body.raw,
+        parentSessionId: WEB_API_PARENT_SESSION_ID,
+      },
+      'web'
+    )
     return new JsonResponse(session)
   } catch (error) {
     return new ErrorResponse(
@@ -65,7 +68,7 @@ export async function createSession(req: Request) {
 }
 
 export async function clearSessions() {
-  await getPtyManager().clearAllSessions()
+  await getPtyManager().clearAllSessions('web')
   return new JsonResponse({ success: true })
 }
 
@@ -111,7 +114,7 @@ export async function bulkRemoveSessions(
     // A removal of nothing is a client bug, and answering 200 would hide it.
     return new ErrorResponse('No session ids given', 400)
   }
-  return new JsonResponse(await getPtyManager().bulkRemove(ids))
+  return new JsonResponse(await getPtyManager().bulkRemove(ids, 'web'))
 }
 
 export async function restoreSessions(
@@ -127,7 +130,7 @@ export async function restoreSessions(
   if (ids.length === 0) {
     return new ErrorResponse('No session ids given', 400)
   }
-  return new JsonResponse(await getPtyManager().restoreSessions(ids))
+  return new JsonResponse(await getPtyManager().restoreSessions(ids, 'web'))
 }
 
 export async function getSession(req: BunRequest<typeof routes.session.path>) {
@@ -149,7 +152,7 @@ export async function sendInput(
     if (!body.data || typeof body.data !== 'string') {
       return new ErrorResponse('Data field is required and must be a string', 400)
     }
-    const success = await getPtyManager().write(req.params.id, body.data)
+    const success = await getPtyManager().write(req.params.id, body.data, 'web')
     if (!success) {
       return new ErrorResponse('Failed to write to session', 400)
     }
@@ -160,7 +163,7 @@ export async function sendInput(
 }
 
 export async function cleanupSession(req: BunRequest<typeof routes.session.cleanup.path>) {
-  const success = await getPtyManager().kill(req.params.id, true)
+  const success = await getPtyManager().kill(req.params.id, true, 'web')
   if (!success) {
     return new ErrorResponse('Failed to kill session', 400)
   }
@@ -168,7 +171,7 @@ export async function cleanupSession(req: BunRequest<typeof routes.session.clean
 }
 
 export async function killSession(req: BunRequest<typeof routes.session.path>) {
-  const success = await getPtyManager().kill(req.params.id)
+  const success = await getPtyManager().kill(req.params.id, false, 'web')
   if (!success) {
     return new ErrorResponse('Failed to kill session', 400)
   }

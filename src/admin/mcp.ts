@@ -174,7 +174,7 @@ export function createAdminMcpServer(options: PtyClientOptions = {}): Server {
         ? { socketPath: options.socketPath }
         : {}),
     }
-    const client = new PtyClient(options)
+    const client = new PtyClient({ ...options, origin: 'admin' })
     if (tool.command !== 'doctor') {
       try {
         await client.connect()

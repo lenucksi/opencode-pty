@@ -1,6 +1,7 @@
 import type { OpencodeClient } from '@opencode-ai/sdk'
 import { Terminal } from 'bun-pty'
 import type { SessionNotifier } from '../../adapters/types.ts'
+import { AuditLog, type AuditOrigin, toolOrigin } from './audit.ts'
 import { sortSessionsByTime } from '../../web/shared/session-meta.ts'
 import { FALLBACK_TERMINAL_COLS, FALLBACK_TERMINAL_ROWS } from '../constants.ts'
 import {
@@ -14,7 +15,7 @@ import {
   type BoundedSearchResult,
   OutputManager,
 } from './output-manager.ts'
-import { PROTOCOL_VERSION } from '../../daemon/protocol.ts'
+import { PROTOCOL_VERSION, protocolMismatchMessage } from '../../daemon/protocol.ts'
 import { exitNoticeData } from './exit-notice.ts'
 import {
   checkpointInput,
@@ -83,6 +84,9 @@ if (typeof original === 'function') {
 // patch are already separate modules; what remains is the manager itself, and there is no
 // second responsibility left in it to extract.
 
+/** The trail every mutating method below writes to. Resolves its file per write. */
+const auditLog = new AuditLog()
+
 export class PTYManager {
   private lifecycleManager = new SessionLifecycleManager()
   /**
@@ -124,7 +128,7 @@ export class PTYManager {
     this.notifier = this.notificationManager
   }
 
-  clearAllSessions(): void {
+  clearAllSessions(origin: AuditOrigin = toolOrigin()): void {
     const removedIds = this.lifecycleManager.listSessions().map((session) => session.id)
     this.lifecycleManager.clearAllSessions()
     this.sessionStore.clear()
@@ -132,6 +136,7 @@ export class PTYManager {
       forgetCheckpoint(id)
       notifySessionRemoved(id)
     }
+    auditLog.record({ origin, action: 'clear', ok: true })
   }
 
   /**
@@ -145,7 +150,7 @@ export class PTYManager {
    *
    * An explicit `cols`/`rows` on the call always wins over both.
    */
-  spawn(opts: SpawnOptions): PTYSessionInfo {
+  spawn(opts: SpawnOptions, origin: AuditOrigin = toolOrigin()): PTYSessionInfo {
     const fallback = this.lastClientSize ?? {
       cols: FALLBACK_TERMINAL_COLS,
       rows: FALLBACK_TERMINAL_ROWS,
@@ -176,16 +181,28 @@ export class PTYManager {
     )
     this.sessionStore.startSession(this.persistInput(session, opts))
     notifySessionUpdate(session)
+    auditLog.record({
+      origin,
+      action: 'spawn',
+      sessionId: session.id,
+      ok: true,
+      command: opts.command,
+      ...(opts.args === undefined ? {} : { args: opts.args }),
+      ...(opts.workdir === undefined ? {} : { workdir: opts.workdir }),
+      ...(opts.harness === undefined ? {} : { harness: opts.harness }),
+    })
     return session
   }
 
-  write(id: string, data: string): boolean {
-    return withSession(
+  write(id: string, data: string, origin: AuditOrigin = toolOrigin()): boolean {
+    const ok = withSession(
       this.lifecycleManager,
       id,
       (session) => this.outputManager.write(session, data),
       false
     )
+    auditLog.recordInput(origin, id, Buffer.byteLength(data, 'utf8'), ok)
+    return ok
   }
 
   read(id: string, offset: number = 0, limit?: number, budget?: number): BoundedReadResult | null {
@@ -463,7 +480,20 @@ export class PTYManager {
     return buildBoundedRaw(text.slice(start), start, budget)
   }
 
-  kill(id: string, cleanup: boolean = false): boolean {
+  kill(id: string, cleanup: boolean = false, origin: AuditOrigin = toolOrigin()): boolean {
+    const ok = this.killSession(id, cleanup)
+    auditLog.record({ action: 'kill', origin, sessionId: id, ok })
+    return ok
+  }
+
+  /**
+   * The kill itself, without a trail entry.
+   *
+   * `bulkRemove` and `cleanupBySession` remove several sessions as one action and
+   * record that action once; a call through here keeps them from writing a kill
+   * per row.
+   */
+  private killSession(id: string, cleanup: boolean): boolean {
     const success = this.lifecycleManager.kill(id, cleanup)
     if (!success) {
       // Not live (anymore), but maybe archived: removing it there is what makes
@@ -493,7 +523,7 @@ export class PTYManager {
    * Reported rather than summarised for the same reason the ids are not guessed:
    * the caller needs to warn before the call, and a total cannot carry it.
    */
-  bulkRemove(ids: string[]): BulkRemoveResult {
+  bulkRemove(ids: string[], origin: AuditOrigin = toolOrigin()): BulkRemoveResult {
     // Presence in the lifecycle map is not the test. A session leaves that map
     // only on `kill(cleanup)`, so an exited one is still in it - and an exited
     // session is precisely the case whose output is on disk and therefore
@@ -513,7 +543,7 @@ export class PTYManager {
       // a row in `list()` that no longer has an output buffer behind it, so the
       // item stays on screen and clicking it yields nothing.
       const wasRunning = running.has(id)
-      if (!this.kill(id, true)) {
+      if (!this.killSession(id, true)) {
         result.failed.push(id)
         continue
       }
@@ -521,6 +551,11 @@ export class PTYManager {
       else result.removed.push(id)
     }
 
+    auditLog.record({
+      action: 'bulk_remove',
+      origin,
+      ok: result.removed.length > 0 || result.killed.length > 0,
+    })
     return result
   }
 
@@ -532,7 +567,7 @@ export class PTYManager {
    * succeed - a restore that reports success and leaves nothing behind is the
    * one failure mode an undo must not have.
    */
-  restoreSessions(ids: string[]): RestoreSessionsResult {
+  restoreSessions(ids: string[], origin: AuditOrigin = toolOrigin()): RestoreSessionsResult {
     const result: RestoreSessionsResult = { restored: [], failed: [] }
 
     for (const id of ids) {
@@ -540,11 +575,14 @@ export class PTYManager {
       else result.failed.push(id)
     }
 
+    auditLog.record({ action: 'restore', origin, ok: result.restored.length > 0 })
     return result
   }
 
-  resize(id: string, cols?: number, rows?: number): boolean {
-    return this.lifecycleManager.resize(id, cols, rows)
+  resize(id: string, cols?: number, rows?: number, origin: AuditOrigin = toolOrigin()): boolean {
+    const ok = this.lifecycleManager.resize(id, cols, rows)
+    auditLog.record({ action: 'resize', origin, sessionId: id, ok })
+    return ok
   }
 
   cleanupBySession(parentSessionId: string): void {
@@ -634,7 +672,7 @@ async function reportProtocolVersion(client: PtyClient): Promise<void> {
       return
     }
     if (theirs !== PROTOCOL_VERSION) {
-      logPtyEvent('warn', 'the daemon speaks another version of the protocol', {
+      logPtyEvent('warn', protocolMismatchMessage(theirs, PROTOCOL_VERSION), {
         daemon: theirs,
         client: PROTOCOL_VERSION,
       })
@@ -666,11 +704,11 @@ export async function daemonPid(): Promise<number | null> {
   return pid !== null && isProcessAlive(pid) ? pid : null
 }
 
-export async function restartDaemon(): Promise<{
+export async function restartDaemon(origin: AuditOrigin = toolOrigin()): Promise<{
   oldPid: number | null
   newPid: number | null
 }> {
-  if (_daemonMode && _ptyClient) return _ptyClient.restartDaemon()
+  if (_daemonMode && _ptyClient) return _ptyClient.restartDaemon(origin)
   const pid = sharedDaemonPid()
   // A pid file naming a dead process is not a daemon to restart. Without the
   // socket check, `restart` silently starts one and calls that a restart.
@@ -679,7 +717,7 @@ export async function restartDaemon(): Promise<{
   }
   const client = new PtyClient()
   try {
-    return await client.restartDaemon()
+    return await client.restartDaemon(origin)
   } finally {
     client.disconnect()
   }

@@ -104,6 +104,41 @@ token from any origin record it prints (`src/admin/doctor.ts`, `src/admin/entry.
 
 Proven by `test/daemon-socket-permissions.test.ts`.
 
+### Daemon handshake
+
+Bun 1.4.5 exposes no peer uid, pid or gid on a Unix socket (measured in
+TASK-77.1), so the daemon cannot ask the kernel who connected. It mints a fresh
+token per start (`mintToken()` in `src/shared/token.ts`), writes it as
+`ptyd.token` beside the socket with mode `0600` (`writeDaemonToken` in
+`src/client/daemon-start.ts`, which verifies mode and owner after the write), and
+keeps only its SHA-256 digest in memory. A leftover file is replaced, never
+trusted; a symlinked one is refused rather than followed. `shutdown()` removes it
+under the same `pathIsMine()` guard as the socket, so a superseded daemon never
+deletes its successor's token.
+
+Every client's first frame is `{"method":"authenticate","params":{"token":"pty_…"}}`.
+The daemon answers `{"method":"authenticated"}`, or `{"error":"unauthenticated: …"}`
+followed by a close; any request before the handshake is refused the same way. An
+unauthenticated connection gets 2 s (`AUTH_BUDGET_MS`) and is then closed.
+
+The client reads the token from that file _after_ the socket has answered - never
+from argv, the environment or a record - and sends the handshake before its first
+request. A missing file means an older daemon: no handshake is sent, the client
+keeps working, and the protocol-version warning names
+`agentterm-admin daemon restart` for the mixed case. A v1 client against this
+daemon fails loudly with the same command in the refusal, instead of hanging on a
+request that never gets an answer.
+
+The token never appears in a log, `doctor` output, a notice, an error message, an
+argv or the owner record. It is per daemon start: a restart un-pairs every client
+and an old token stops working.
+
+This does **not** stop a process running as the same user - it can read the token
+file exactly as the client does - and it does not stop root. It is the same
+boundary the origin record has.
+
+Proven by `test/daemon-auth.test.ts`.
+
 ### Archive permissions
 
 `tightenArchiveTree` in `src/plugin/pty/session-store.ts`. The archive lives under
@@ -114,6 +149,35 @@ logged, not swallowed.
 
 Proven by `test/session-store.test.ts` ("SessionStore archive permissions").
 
+### Audit trail
+
+`AuditLog` in `src/plugin/pty/audit.ts`, called from the manager so the in-process
+plugin and the daemon write the same file. One JSONL record per mutating action -
+`spawn`, `kill`, `input`, `resize`, `bulk_remove`, `restore`, `clear` and a
+`daemon_restart` - carrying `ts`, `uid`, `origin` (`plugin`, `mcp`, `web`, `admin`
+or `tui`), `harness` when the route knows it, `action`, `sessionId` where there is
+one, `ok`, and `command`/`args`/`workdir`/`bytes` only where they exist.
+
+The file is `<state root>/audit.jsonl` (`$XDG_STATE_HOME/opencode/opencode-pty/`,
+beside the `sessions/` archive rather than inside it), created `0600` in a `0700`
+directory, rotated at 1 MiB with one `.1` file. An `input` record carries the byte
+count, never the keystrokes, and is coalesced to at most one per session per
+second; secret-shaped arguments (`--password`, `--token`, `--api-key`, …) are
+redacted, and fields are capped. The environment and session output are never
+written.
+
+`agentterm-admin audit --tail <n> [--json]` reads the file directly and never
+starts a daemon. A missing file is an empty trail and a torn last line (a crash
+mid-append) is skipped.
+
+**This is a best-effort local trail, not tamper-evident.** It is a plain 0600 file:
+a process running as the same user can rewrite or delete it, and root can do
+anything. Nothing here proves that a record was not altered; the provenance and
+capability controls are what limit who can act, the trail only helps explain what
+happened.
+
+Proven by `test/audit-log.test.ts` and `test/admin-audit.test.ts`.
+
 ## Not protected
 
 - **A process running as the same user.** It can read the 0600 origin record, the
@@ -122,6 +186,9 @@ Proven by `test/session-store.test.ts` ("SessionStore archive permissions").
 - **root.** Any file and any process on the machine.
 - **The archive at rest.** Session output is plaintext; there is no encryption at
   rest. A terminal routinely prints credentials, tokens and environment dumps.
+- **The audit trail.** It is append-only by convention, not by construction, and
+  it is not tamper-evident: a same-UID process can rewrite `audit.jsonl`, and a
+  write that fails is logged and dropped rather than failing the action it records.
 - **Remote authentication beyond the token.** If `PTY_WEB_ALLOW_REMOTE=1` exposes
   the UI on a network, the token is the only thing in front of it: no TLS, no user
   accounts, no rate limiting.

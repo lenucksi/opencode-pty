@@ -17,22 +17,41 @@ import {
   daemonMissing,
   defaultSocketPath,
   isProcessAlive,
+  readDaemonToken,
   readPid,
   socketAnswers,
   socketIsYoung,
   startDaemon,
 } from './daemon-start.ts'
-import { type DaemonRequest, encodeMessage, isPush, parseMessage } from '../daemon/protocol.ts'
+import {
+  AUTHENTICATE_METHOD,
+  AUTHENTICATED_METHOD,
+  DAEMON_RESTART_COMMAND,
+  type DaemonRequest,
+  encodeMessage,
+  isPush,
+  parseMessage,
+} from '../daemon/protocol.ts'
 import { SocketWriter } from '../daemon/socket-writer.ts'
 import {
   notifyRawOutput,
   notifySessionRemoved,
   notifySessionUpdate,
 } from '../plugin/pty/manager-notifications.ts'
+import { AuditLog, type AuditOrigin, toolOrigin } from '../plugin/pty/audit.ts'
 import { exitNoticeFromWire } from '../plugin/pty/exit-notice.ts'
 import { logPtyEvent } from '../plugin/pty/plugin-log.ts'
 import { sessionsRoot } from '../plugin/pty/state-paths.ts'
 import type { PTYSessionInfo } from '../plugin/pty/types.ts'
+
+/**
+ * How long the client waits for the daemon to answer the handshake.
+ *
+ * The daemon's own budget for an unauthenticated connection is
+ * `AUTH_BUDGET_MS`; this is the outer bound, so a daemon that refuses to close a
+ * silent peer cannot hold a client's connect forever.
+ */
+const AUTH_TIMEOUT_MS = 5000
 
 export interface PtyClientOptions {
   socketPath?: string
@@ -52,6 +71,8 @@ export interface PtyClientOptions {
    * with an actionable message instead of inventing machine state.
    */
   allowStart?: boolean
+  /** Who this client acts as, for the audit trail. Default: this process's route. */
+  origin?: AuditOrigin
 }
 
 /**
@@ -77,6 +98,8 @@ export class PtyClientTransport {
   private daemonBin: string
   private startTimeoutMs: number
   private allowStart: boolean
+  /** Default origin a mutating request carries; the request may override it. */
+  protected readonly defaultOrigin: AuditOrigin
   private requestId = 0
   private pending = new Map<
     number,
@@ -92,6 +115,8 @@ export class PtyClientTransport {
   private stopped = false
   private reconnectAttempts = 0
   private maxReconnectAttempts = 10
+  /** Resolved by the daemon's `authenticated` frame; see `authenticate()`. */
+  private authWaiter: { resolve: () => void; reject: (error: Error) => void } | null = null
 
   constructor(options: PtyClientOptions = {}) {
     this.socketPath = options.socketPath ?? defaultSocketPath()
@@ -101,6 +126,7 @@ export class PtyClientTransport {
     this.daemonBin = options.daemonBin ?? defaultDaemonEntry()
     this.startTimeoutMs = options.startTimeoutMs ?? 10_000
     this.allowStart = options.allowStart ?? true
+    this.defaultOrigin = options.origin ?? toolOrigin()
   }
 
   /** Connect to the daemon, auto-starting it if needed. */
@@ -159,8 +185,9 @@ export class PtyClientTransport {
 
     // Connect with retries
     for (let attempt = 0; attempt < 20; attempt++) {
+      let socket: Bun.Socket<undefined>
       try {
-        this.socket = await Bun.connect({
+        socket = await Bun.connect({
           unix: this.socketPath,
           socket: {
             data: (_socket, data) => {
@@ -177,6 +204,11 @@ export class PtyClientTransport {
               this.buffer = ''
               this.writer?.close()
               this.writer = null
+              const auth = this.authWaiter
+              this.authWaiter = null
+              auth?.reject(
+                new Error('the daemon closed the connection before the handshake finished')
+              )
               if (!this.stopped) console.warn('[PtyClient] daemon disconnected')
               // The requests that were in flight will never be answered: the
               // daemon is gone, and the socket they went out on is closed. Saying
@@ -196,15 +228,25 @@ export class PtyClientTransport {
             },
           },
         })
-        this.connected = true
-        this.buffer = ''
-        this.writer = new SocketWriter(this.socket)
-        this.reconnectAttempts = 0
-        this.registerPushHandlers()
-        return
       } catch {
         await new Promise((r) => setTimeout(r, 250))
+        continue
       }
+      this.socket = socket
+      this.connected = true
+      this.buffer = ''
+      this.writer = new SocketWriter(socket)
+      this.reconnectAttempts = 0
+      this.registerPushHandlers()
+      // A refusal here is an answer, not a flaky connect: retrying would only wait
+      // for the same refusal. Reconnects stay off until a caller asks again.
+      try {
+        await this.authenticate()
+      } catch (error) {
+        this.stopped = true
+        throw error
+      }
+      return
     }
     throw new Error('Failed to connect to daemon')
   }
@@ -243,8 +285,19 @@ export class PtyClientTransport {
       const msg = parseMessage(line)
       if (!msg) continue
       if (isPush(msg)) {
+        if (msg.method === AUTHENTICATED_METHOD) {
+          const auth = this.authWaiter
+          this.authWaiter = null
+          auth?.resolve()
+          continue
+        }
         const handler = this.pushHandlers.get(msg.method)
-        if (handler) handler(msg.params)
+        if (handler) handler(msg.params ?? {})
+      } else if ('error' in msg && !('id' in msg)) {
+        // The daemon refused the handshake: no id means it belongs to no request.
+        const auth = this.authWaiter
+        this.authWaiter = null
+        auth?.reject(new Error(msg.error ?? 'the daemon refused the connection'))
       } else if ('id' in msg && ('result' in msg || 'error' in msg)) {
         const pending = this.pending.get(msg.id)
         if (pending) {
@@ -254,6 +307,41 @@ export class PtyClientTransport {
         }
       }
     }
+  }
+
+  /**
+   * Present the daemon's capability token, if it published one.
+   *
+   * The token is read from the 0600 file beside the socket after the socket has
+   * answered - never from argv, the environment or a record - and it stays in this
+   * local. No file means an old daemon: it has no handshake, it answers requests
+   * directly, and `reportProtocolVersion` says so in the log.
+   */
+  private async authenticate(): Promise<void> {
+    const token = readDaemonToken(this.socketPath)
+    if (token === null) return
+    const answer = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.authWaiter = null
+        reject(
+          new Error(
+            `the daemon did not answer the authentication frame within ${AUTH_TIMEOUT_MS}ms; run "${DAEMON_RESTART_COMMAND}" if it is an older build`
+          )
+        )
+      }, AUTH_TIMEOUT_MS)
+      this.authWaiter = {
+        resolve: () => {
+          clearTimeout(timer)
+          resolve()
+        },
+        reject: (error) => {
+          clearTimeout(timer)
+          reject(error)
+        },
+      }
+    })
+    this.writer?.enqueue(encodeMessage({ method: AUTHENTICATE_METHOD, params: { token } }))
+    await answer
   }
 
   /** Send a request and wait for the response. */
@@ -348,7 +436,22 @@ export class PtyClientTransport {
    * Ends every session the daemon owns. That is the point of a restart - the PTY
    * masters belong to that process - so callers have to say so.
    */
-  async restartDaemon(): Promise<{ oldPid: number | null; newPid: number | null }> {
+  async restartDaemon(
+    origin: AuditOrigin = this.defaultOrigin
+  ): Promise<{ oldPid: number | null; newPid: number | null }> {
+    const audit = new AuditLog()
+    try {
+      const result = await this.rollDaemon()
+      // A roll that found nothing to restart did not change the machine.
+      audit.record({ action: 'daemon_restart', origin, ok: result.oldPid !== null })
+      return result
+    } catch (error) {
+      audit.record({ action: 'daemon_restart', origin, ok: false })
+      throw error
+    }
+  }
+
+  private async rollDaemon(): Promise<{ oldPid: number | null; newPid: number | null }> {
     const oldPid = await this.daemonPid()
     logPtyEvent('info', 'daemon restart requested', { oldPid, socketPath: this.socketPath })
     // Hold off the automatic reconnect: it would race the connect below.

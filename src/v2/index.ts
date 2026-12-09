@@ -104,7 +104,7 @@ export const Plugin: PluginV2 = define({
         restartDaemon: async (input, context) => {
           const actionId = originFrom(input)
           try {
-            const { oldPid, newPid } = await restartDaemon()
+            const { oldPid, newPid } = await restartDaemon('tui')
             const restarted = oldPid !== null || newPid !== null
             // Every roll is announced, wherever it was started from: the surface that
             // asked already shows the answer to its own question, and the origin is how

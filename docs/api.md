@@ -44,6 +44,15 @@ Every route below requires `Authorization: Bearer <token>` except `GET /health`:
 | `POST`   | `/api/ws-ticket`                 | Exchange the token for a single-use WebSocket ticket                          |
 | `GET`    | `/api/server`                    | Build identity, pid, uptime, session and socket counts (authenticated)        |
 
+### Audit trail (a file, not a route)
+
+Mutating actions are appended to `<state root>/audit.jsonl` (`0600`, JSONL, one
+record per action) by the process that owns the session - the daemon, or the
+plugin when it runs in-process. There is deliberately no HTTP route that reads or
+writes it: the trail belongs to the machine, and `agentterm-admin audit --tail`
+reads the file directly without starting a daemon. It is a best-effort local
+record, **not tamper-evident**; see [`security.md`](security.md) for the boundary.
+
 ### WebSocket
 
 The upgrade requires a ticket, not the long-lived token, so the token never

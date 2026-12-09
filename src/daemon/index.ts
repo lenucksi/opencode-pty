@@ -17,11 +17,13 @@ import { parseArgs } from 'node:util'
 
 import {
   assertNotSymlink,
+  daemonTokenPath,
   ensurePrivateDirectory,
   isProcessAlive,
   lockDownSocket,
   socketAnswers,
   socketIsYoung,
+  writeDaemonToken,
 } from '../client/daemon-start.ts'
 import { manager } from '../plugin/pty/manager.ts'
 import {
@@ -34,9 +36,19 @@ import { logPtyEvent } from '../plugin/pty/plugin-log.ts'
 import { SessionStore } from '../plugin/pty/session-store.ts'
 import { sessionsRoot } from '../plugin/pty/state-paths.ts'
 import type { Notice } from '../shared/notice.ts'
+import { hashToken, mintToken, tokenMatches } from '../shared/token.ts'
 import { PTYServer } from '../web/server/server.ts'
 import type { PTYSessionInfo } from '../plugin/pty/types.ts'
-import { type DaemonRequest, isRequest, parseMessage } from './protocol.ts'
+import {
+  AUTHENTICATED_METHOD,
+  AUTH_BUDGET_MS,
+  type DaemonRequest,
+  encodeMessage,
+  isAuthenticateFrame,
+  isRequest,
+  parseMessage,
+  unauthenticatedMessage,
+} from './protocol.ts'
 import { createRequestHandler, type WebControl } from './requests.ts'
 import { SocketWriter } from './socket-writer.ts'
 
@@ -50,6 +62,10 @@ interface Client {
   writer: SocketWriter
   id: string
   lastSeen: number
+  /** False until the connection has presented the token; see `authenticate`. */
+  authenticated: boolean
+  /** Closes a connection that does not authenticate within `AUTH_BUDGET_MS`. */
+  authTimer: ReturnType<typeof setTimeout> | null
 }
 
 const clients = new Map<string, Client>()
@@ -105,12 +121,19 @@ function shutdown() {
   }
   // A daemon that was superseded must not remove the successor's socket or pid
   // file: it is listening on an inode nobody can reach, and the path belongs to
-  // somebody else now.
+  // somebody else now. The token goes with the socket: a file left behind by a
+  // dead daemon would authenticate against nothing, or worse, be believed.
   if (pathIsMine()) {
     try {
       if (existsSync(socketPath)) unlinkSync(socketPath)
     } catch {
       // Already removed, or not ours to remove.
+    }
+    try {
+      const tokenPath = daemonTokenPath(socketPath)
+      if (existsSync(tokenPath)) unlinkSync(tokenPath)
+    } catch {
+      // Same as the socket above.
     }
   }
   try {
@@ -400,6 +423,89 @@ function pathIsMine(): boolean {
   }
 }
 
+/**
+ * The capability token for this daemon generation.
+ *
+ * Bun 1.4.5 exposes no peer credentials on a Unix socket (measured in TASK-77.1),
+ * so the proof of "this is the same user" is a token only this user can read:
+ * minted per start, written 0600 beside the socket, and kept here as a digest.
+ * A restart mints a new one, which is what makes an old token stop working.
+ */
+const daemonToken = mintToken()
+const tokenHash = hashToken(daemonToken)
+
+/** The bookkeeping for a connection, by its socket. */
+function clientFor(socket: Bun.Socket<undefined>): Client | null {
+  for (const client of clients.values()) {
+    if (client.socket === socket) return client
+  }
+  return null
+}
+
+/**
+ * The handshake: a token from the 0600 file beside the socket, compared by digest.
+ *
+ * The presented string is never logged, echoed or written anywhere - only whether
+ * it matched, and which client presented it.
+ */
+function authenticate(
+  socket: Bun.Socket<undefined>,
+  client: Client | null,
+  presented: unknown
+): void {
+  if (client !== null && typeof presented === 'string' && tokenMatches(presented, tokenHash)) {
+    client.authenticated = true
+    if (client.authTimer !== null) clearTimeout(client.authTimer)
+    client.authTimer = null
+    client.writer.enqueue(encodeMessage({ method: AUTHENTICATED_METHOD }))
+    logPtyEvent('info', `client authenticated: ${client.id}`)
+    return
+  }
+  refuseUnauthenticated(socket, client)
+}
+
+/**
+ * Say why, then hang up.
+ *
+ * The answer goes out through the queued writer and the close follows on the next
+ * tick: `end()` immediately after `write` can cut the very frame the peer needs to
+ * understand what happened.
+ */
+function refuseUnauthenticated(
+  socket: Bun.Socket<undefined>,
+  client: Client | null,
+  requestId?: number
+): void {
+  // A request gets its id back, so even a v1 client - which ignores frames with no
+  // id - surfaces this text instead of a bare disconnect.
+  const payload = encodeMessage(
+    requestId === undefined
+      ? { error: unauthenticatedMessage() }
+      : { id: requestId, error: unauthenticatedMessage() }
+  )
+  if (client !== null) {
+    if (client.authTimer !== null) clearTimeout(client.authTimer)
+    client.authTimer = null
+    client.writer.enqueue(payload)
+  } else {
+    try {
+      socket.write(payload)
+    } catch {
+      // The peer is gone; there is nothing to refuse.
+    }
+  }
+  setTimeout(() => closeClient(socket), 10)
+}
+
+/** Close one connection without letting a missing timer or a dead socket throw. */
+function closeClient(socket: Bun.Socket<undefined>): void {
+  try {
+    socket.end()
+  } catch {
+    // Already closed.
+  }
+}
+
 const server = listen()
 
 /**
@@ -417,28 +523,48 @@ function listen(): ReturnType<typeof Bun.listen<undefined>> {
       socket: {
         open(_socket) {
           const clientId = `client-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+          // The connection has one frame's worth of time to present the token;
+          // one that does not is not a client of this daemon.
+          const authTimer = setTimeout(() => {
+            logPtyEvent('warn', `client ${clientId} did not authenticate in time; closing`)
+            closeClient(_socket)
+          }, AUTH_BUDGET_MS)
+          authTimer.unref?.()
           clients.set(clientId, {
             socket: _socket,
             writer: new SocketWriter(_socket),
             id: clientId,
             lastSeen: Date.now(),
+            authenticated: false,
+            authTimer,
           })
           logPtyEvent('info', `client connected: ${clientId}`)
           resetIdleTimer()
         },
         data(_socket, data) {
+          resetIdleTimer()
+          const client = clientFor(_socket)
           const text = new TextDecoder().decode(data)
           for (const line of text.split('\n')) {
             if (line.trim() === '') continue
             const msg = parseMessage(line)
             if (!msg) continue
+            if (isAuthenticateFrame(msg)) {
+              authenticate(_socket, client, msg.params?.token)
+              continue
+            }
+            if (client === null || !client.authenticated) {
+              // A v1 client's first frame is a request. It cannot be answered, and
+              // the refusal names the command that replaces the daemon.
+              refuseUnauthenticated(_socket, client, isRequest(msg) ? msg.id : undefined)
+              return
+            }
             if (isRequest(msg)) {
               // Not awaited: the answer goes out when the handler is done, and it
               // carries the request's id, so the client pairs them.
               void handleRequest(_socket, msg as DaemonRequest)
             }
           }
-          resetIdleTimer()
         },
         drain(_socket) {
           for (const client of clients.values()) {
@@ -451,6 +577,7 @@ function listen(): ReturnType<typeof Bun.listen<undefined>> {
         close(_socket) {
           for (const [id, client] of clients) {
             if (client.socket === _socket) {
+              if (client.authTimer !== null) clearTimeout(client.authTimer)
               client.writer.close()
               clients.delete(id)
               logPtyEvent('info', `client disconnected: ${id}`)
@@ -481,9 +608,12 @@ try {
 }
 // `Bun.listen` creates the socket with the process umask, which leaves it open to
 // every local account. Restrict it now, and if that fails, remove what we just
-// bound rather than serve a socket anybody can talk to.
+// bound rather than serve a socket anybody can talk to. The token is written in the
+// same block, before the event loop can accept a connection: a client never sees a
+// live daemon without the file it needs.
 try {
   lockDownSocket(socketPath)
+  writeDaemonToken(daemonTokenPath(socketPath), daemonToken)
 } catch (error) {
   logPtyEvent(
     'error',
@@ -497,6 +627,11 @@ try {
     } catch {
       // Already gone, or not ours to remove.
     }
+  }
+  try {
+    unlinkSync(daemonTokenPath(socketPath))
+  } catch {
+    // Never written, or already gone.
   }
   process.exit(1)
 }

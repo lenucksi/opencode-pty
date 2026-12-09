@@ -41,7 +41,7 @@ async function actionIdOf(request: Request): Promise<string | undefined> {
 export async function restartDaemonRoute(request: Request): Promise<Response> {
   const actionId = await actionIdOf(request)
   try {
-    const { oldPid, newPid } = await restartDaemon()
+    const { oldPid, newPid } = await restartDaemon('web')
     const restarted = oldPid !== null || newPid !== null
     logPtyEvent('info', 'the daemon was restarted from the web interface', { oldPid, newPid })
     notifyUser(

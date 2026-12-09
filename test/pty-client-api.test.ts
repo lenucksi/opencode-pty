@@ -36,7 +36,7 @@ describe('PtyClient API surface', () => {
     const stub = client({ spawn: { id: 'pty_1' } })
     const options = { command: 'echo', parentSessionId: 'ses_1' }
     expect((await stub.spawn(options)).id).toBe('pty_1')
-    expect(stub.calls).toEqual([{ method: 'spawn', params: options }])
+    expect(stub.calls).toEqual([{ method: 'spawn', params: { ...options, origin: 'plugin' } }])
   })
 
   it('unwraps success flags for write, kill and resize', async () => {
@@ -49,9 +49,9 @@ describe('PtyClient API surface', () => {
     expect(await stub.kill('pty_1', true)).toBe(false)
     expect(await stub.resize('pty_1', 120, 40)).toBe(true)
     expect(stub.calls).toEqual([
-      { method: 'write', params: { id: 'pty_1', data: 'x' } },
-      { method: 'kill', params: { id: 'pty_1', cleanup: true } },
-      { method: 'resize', params: { id: 'pty_1', cols: 120, rows: 40 } },
+      { method: 'write', params: { id: 'pty_1', data: 'x', origin: 'plugin' } },
+      { method: 'kill', params: { id: 'pty_1', cleanup: true, origin: 'plugin' } },
+      { method: 'resize', params: { id: 'pty_1', cols: 120, rows: 40, origin: 'plugin' } },
     ])
   })
 
@@ -117,9 +117,9 @@ describe('PtyClient API surface', () => {
       { method: 'read_since', params: { id: 'pty_1', since: 10, budget: 99 } },
       { method: 'cleanup_by_session', params: { parentSessionId: 'ses_1' } },
       { method: 'load_persisted_sessions', params: undefined },
-      { method: 'bulk_remove', params: { ids: ['pty_1', 'pty_2'] } },
-      { method: 'restore_sessions', params: { ids: ['pty_1'] } },
-      { method: 'clear_all_sessions', params: undefined },
+      { method: 'bulk_remove', params: { ids: ['pty_1', 'pty_2'], origin: 'plugin' } },
+      { method: 'restore_sessions', params: { ids: ['pty_1'], origin: 'plugin' } },
+      { method: 'clear_all_sessions', params: { origin: 'plugin' } },
       { method: 'note_client_size', params: { cols: 120, rows: 40 } },
     ])
   })

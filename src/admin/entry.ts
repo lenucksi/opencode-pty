@@ -18,6 +18,7 @@ import {
   daemonStatus,
   daemonStop,
 } from './daemon.ts'
+import { formatAuditRecord, readAuditTail } from './audit.ts'
 import { ADMIN_COMMANDS, type AdminCommand, runAdmin } from './operations.ts'
 
 const USAGE = `agentterm-admin - inspect and manage the agentterm daemon
@@ -32,6 +33,7 @@ Commands:
   remove <id> ...     remove sessions from the list (running ones are stopped)
   restart             restart the daemon; this ends ALL of its sessions
   doctor              report the daemon, origin records and duplicates
+  audit               read the local audit trail; never starts a daemon
   daemon status       report answering daemons (read-only)
   daemon start        start the daemon if none answers
   daemon stop         stop the answering daemon
@@ -51,7 +53,7 @@ Options:
   --help, -h          this text
 `
 
-type CliCommand = AdminCommand | 'daemon'
+type CliCommand = AdminCommand | 'daemon' | 'audit'
 
 interface ParsedArgs {
   command: CliCommand | null
@@ -65,6 +67,8 @@ interface ParsedArgs {
   pattern?: string
   status?: 'running' | 'exited' | 'killed'
   limit?: number
+  /** `audit`: how many trailing records to print. */
+  tail?: number
 }
 
 type CliArgs = ParsedArgs & { command: CliCommand }
@@ -104,7 +108,8 @@ export function parseArgs(argv: readonly string[]): CliArgs | HelpArgs {
       case '--runtime-dir':
       case '--pattern':
       case '--status':
-      case '--limit': {
+      case '--limit':
+      case '--tail': {
         const value = argv[i + 1]
         if (value === undefined) throw new Error(`${arg} needs a value`)
         i += 1
@@ -119,11 +124,12 @@ export function parseArgs(argv: readonly string[]): CliArgs | HelpArgs {
           }
           result.status = value
         } else {
-          const limit = Number.parseInt(value, 10)
-          if (!Number.isSafeInteger(limit) || limit < 1) {
-            throw new Error('--limit must be a positive integer')
+          const number = Number.parseInt(value, 10)
+          if (!Number.isSafeInteger(number) || number < 1) {
+            throw new Error(`${arg} must be a positive integer`)
           }
-          result.limit = limit
+          if (arg === '--tail') result.tail = number
+          else result.limit = number
         }
         break
       }
@@ -144,6 +150,10 @@ export function parseArgs(argv: readonly string[]): CliArgs | HelpArgs {
             result.command = 'daemon'
             result.daemonAction = action
             i += 1
+            break
+          }
+          if (arg === 'audit') {
+            result.command = 'audit'
             break
           }
           if (!ADMIN_COMMANDS.includes(arg as AdminCommand)) {
@@ -256,7 +266,17 @@ export async function run(argv: readonly string[]): Promise<number> {
     return outcome.ok ? 0 : 1
   }
 
-  const client = new PtyClient(parsed.options)
+  // Reading the trail must not reach the daemon: it is a file, and an operator
+  // asking what happened should not start the thing they are asking about.
+  if (parsed.command === 'audit') {
+    const trail = readAuditTail(Math.min(1000, parsed.tail ?? 50))
+    if (parsed.json) console.log(JSON.stringify(trail.records, null, 2))
+    else if (trail.records.length === 0) console.log(`no audit records in ${trail.file}`)
+    else for (const record of trail.records) console.log(formatAuditRecord(record))
+    return 0
+  }
+
+  const client = new PtyClient({ ...parsed.options, origin: 'admin' })
   // `doctor` is a report about the CURRENT state. Connecting would start a daemon
   // and turn "there is none" into a lie; its own socket probe is enough.
   if (parsed.command !== 'doctor') {

@@ -104,7 +104,7 @@ export async function handleShowServerUrlCommand(options?: ServerOptions): Promi
  * a command that works and a command that did nothing look the same otherwise.
  */
 export async function handleRestartDaemonCommand(): Promise<string> {
-  const { oldPid, newPid } = await restartDaemon()
+  const { oldPid, newPid } = await restartDaemon('tui')
   if (oldPid === null && newPid === null) {
     const message = 'There is no PTY daemon on this machine, so there was nothing to restart.'
     notifyUser(message, 'warning')
