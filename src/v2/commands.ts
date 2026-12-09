@@ -75,13 +75,31 @@ export function stopActiveServer(): void {
   }
 }
 
-export async function handleOpenClientCommand(options?: ServerOptions): Promise<string> {
+/**
+ * Start the server and hand its pairing URL to the OS opener.
+ *
+ * The one place the token-bearing URL leaves this process, so a surface without a shell -
+ * the desktop's GUI half - can ask for exactly what the slash command does. Only the origin
+ * comes back: it carries no token, and a caller that needs the URL asks the browser to open
+ * it instead of receiving it.
+ *
+ * The opener is a parameter so a test can say what was opened without launching a browser,
+ * and so nothing else in this process can reach the URL: the return value is the origin.
+ */
+export async function openWebInterface(
+  options?: ServerOptions,
+  opener: (target: string) => unknown = open
+): Promise<string> {
   const server = await getOrCreateServer(options)
-  const url = server.origin
+  // Not awaited, as before: a browser that refuses to launch is not a failed command.
+  void opener(pairingUrlFor(server.origin) ?? server.origin)
+  return server.origin
+}
+
+export async function handleOpenClientCommand(options?: ServerOptions): Promise<string> {
   // Open the pairing URL (token in the fragment) but never repeat it in the
   // message: the message is agent-visible output, and the token is full control.
-  open(pairingUrlFor(url) ?? url)
-  const message = `PTY Sessions Web Interface opened at: ${url}`
+  const message = `PTY Sessions Web Interface opened at: ${await openWebInterface(options)}`
   notifyUser(message, 'success')
   return message
 }

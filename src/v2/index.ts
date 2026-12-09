@@ -5,7 +5,13 @@ import { resolveOutputFilterMode, setOutputFilterMode } from '../plugin/pty/filt
 import { daemonPid, getPtyManager, restartDaemon } from '../plugin/pty/manager.ts'
 import { setParentSessionTitleResolver } from '../plugin/pty/parent-session-title.ts'
 import { logPtyEvent } from '../plugin/pty/plugin-log.ts'
-import { getActiveServer, getOrCreateServer, registerV2Commands } from './commands.ts'
+import {
+  getActiveServer,
+  getOrCreateServer,
+  openWebInterface,
+  registerV2Commands,
+} from './commands.ts'
+import { enableDaemonFromOptions } from './daemon-boot.ts'
 import { V2SessionNotifier } from './notifier.ts'
 import { announceRestart } from './restart-announce.ts'
 import { notifyUser, PtyServerRpc, serverOrigin, setNoticeEmitter } from './rpc.ts'
@@ -15,6 +21,7 @@ import { registerV2Tools } from './tools.ts'
 import { define, type OpencodePtyOptions, type PluginContextV2, type PluginV2 } from './types.ts'
 
 export * from './commands.ts'
+export * from './daemon-boot.ts'
 export * from './notifier.ts'
 export * from './rpc.ts'
 export * from './skill.ts'
@@ -99,6 +106,17 @@ export const Plugin: PluginV2 = define({
           if (url === null) return context.error('not_running', 'No PTY server is running yet', {})
           return { url }
         },
+        // The desktop's GUI half, for its palette command. A window has no shell, so the
+        // opener runs here and the pairing URL - token and all - never crosses into it. A
+        // failure is thrown rather than turned into an error code: the window shows the
+        // failure it was handed, and a code it has to translate would say less.
+        webOpen: async () => ({
+          origin: await openWebInterface({
+            port: ctx.options?.port,
+            hostname: ctx.options?.hostname,
+            directory: ctx.location?.directory,
+          }),
+        }),
         // The roll, for a surface that wants it without being the server: the TUI
         // half and the web interface both ask the half that owns the client.
         restartDaemon: async (input, context) => {
@@ -192,32 +210,7 @@ export const Plugin: PluginV2 = define({
     // the PTY_DAEMON env var. Falls back to in-process on any failure.
     const useDaemon = ctx.options?.daemon === true || process.env.PTY_DAEMON === '1'
     if (useDaemon) {
-      try {
-        if (ctx.options?.idleTimeoutMs !== undefined) {
-          process.env.PTY_IDLE_TIMEOUT_MS = String(ctx.options.idleTimeoutMs)
-        }
-        if (ctx.options?.autostart) {
-          process.env.PTY_WEB_AUTOSTART = '1'
-          if (ctx.options.port !== undefined) process.env.PTY_WEB_PORT = String(ctx.options.port)
-          if (ctx.options.hostname !== undefined) {
-            process.env.PTY_WEB_HOSTNAME = ctx.options.hostname
-          }
-        }
-        const { connectToDaemon } = await import('../plugin/pty/manager.ts')
-        await connectToDaemon({
-          stateDir: ctx.options?.stateDir,
-          allowStart: ctx.options?.daemonStart !== 'never',
-        })
-        logPtyEvent('info', 'connected to pty daemon')
-      } catch (error) {
-        if (ctx.options?.daemonStart === 'never') {
-          // Falling back here would create a second session owner beside a daemon
-          // that may still appear. `never` means the caller must start one.
-          logPtyEvent('error', 'daemon unavailable and daemonStart is never', error)
-          throw error
-        }
-        logPtyEvent('warn', 'daemon unavailable, using in-process manager', error)
-      }
+      await enableDaemonFromOptions(ctx.options)
     }
 
     // Sessions archived by a previous run come back as read-only history, and

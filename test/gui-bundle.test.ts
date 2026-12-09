@@ -1,0 +1,250 @@
+import { describe, expect, it } from 'bun:test'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { isBuiltin } from 'node:module'
+import { join, relative, resolve } from 'node:path'
+
+import { Command } from '@opencode/plugin/gui'
+
+import entry from '../src/gui/entry.ts'
+
+/**
+ * The desktop's half, as the app receives it.
+ *
+ * The app does not import this bundle: it evaluates it as one prebuilt CommonJS file,
+ * `./gui-experimental`, `new Function(require, module, exports, code)`-style, with a
+ * `require` that only answers for the modules the app itself provides. Everything that
+ * can go wrong with a bundle is invisible at build time and fatal at load time, which is
+ * why each of the following is asserted here rather than assumed:
+ *
+ * - the export resolves, and resolves to a file (a missing `build:gui` step looks like a
+ *   working package otherwise);
+ * - the file is CommonJS, because the app loads it with a `require`, not an `import`;
+ * - it requires nothing the app does not provide - a bundled copy of solid-js or Effect
+ *   would not share the app's instance, and the app's `require` throws for the rest;
+ * - its default export is a `Plugin.define` result with a setup, and no id, because the
+ *   host assigns the server plugin's;
+ * - the one command it registers is the one this repository means to publish;
+ * - nothing in `src/gui/` handles the origin record or a capability token, which is the
+ *   whole reason the opening happens on the server side.
+ *
+ * `dist/` is not built by this suite. Like the pack test, a missing artifact FAILS rather
+ * than skipping: a bundle test that skips where there is no bundle would be green in the
+ * one situation it exists to catch.
+ */
+
+/** The context the app hands a window's setup, as this entry declares it. */
+type WindowContext = Parameters<NonNullable<typeof entry.setup>>[0]
+
+const REPO = resolve(import.meta.dir, '..')
+const BUNDLE = join(REPO, 'dist', 'gui-experimental.cjs')
+const GUI_SOURCE = join(REPO, 'src', 'gui')
+
+const manifest = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')) as {
+  readonly exports: Readonly<Record<string, unknown>>
+}
+
+/** The modules the app provides to a plugin's GUI: the bundle must require nothing else. */
+function isProvided(specifier: string): boolean {
+  return (
+    specifier === 'electron' ||
+    isBuiltin(specifier) ||
+    specifier === 'solid-js' ||
+    specifier.startsWith('solid-js/') ||
+    specifier.startsWith('@opentui/') ||
+    specifier.startsWith('@opencode/')
+  )
+}
+
+/**
+ * What the bundle requires, by literal specifier.
+ *
+ * The host's own loading contract is a `require` it answers from a fixed map, so a literal
+ * is what it sees. A computed require cannot be reasoned about here, and the preset does
+ * not produce one.
+ */
+function requiredModules(code: string): readonly string[] {
+  return [...code.matchAll(/\brequire\(\s*['"]([^'"]+)['"]\s*\)/g)].map((match) => match[1] ?? '')
+}
+
+/** The bundle, read once: a missing file is the failure message, not a stack trace. */
+function readBundle(): string {
+  expect(
+    existsSync(BUNDLE) && statSync(BUNDLE).size > 0
+      ? 'built'
+      : `missing or empty: ${BUNDLE} - run \`bun run build:prod\` (or \`bun run build:gui\`) first`
+  ).toBe('built')
+  return readFileSync(BUNDLE, 'utf8')
+}
+
+/** Run the entry's setup, which is what the app does for every window. */
+function install(ctx: WindowContext): void {
+  const setup = entry.setup
+  if (setup === undefined) throw new Error('src/gui/entry.ts declares no setup')
+  setup(ctx)
+}
+
+describe('the ./gui-experimental export', () => {
+  it('names the built bundle, and names it before any wildcard pattern', () => {
+    expect(manifest.exports['./gui-experimental']).toBe('./dist/gui-experimental.cjs')
+    // A wildcard that matched first would shadow the explicit key, so the order is part
+    // of the contract rather than a detail of the JSON.
+    const keys = Object.keys(manifest.exports)
+    const explicit = keys.indexOf('./gui-experimental')
+    const wildcard = keys.findIndex((key) => key.includes('*'))
+    expect(wildcard === -1 || explicit < wildcard).toBe(true)
+  })
+
+  it('is a non-empty CommonJS file with a default export', () => {
+    const code = readBundle()
+    // Vite's CommonJS output announces the ES module it replaces, requires its externals
+    // and assigns the default export; an ESM file would have top-level `import`/`export`,
+    // which `new Function` cannot run.
+    expect(code.length).toBeGreaterThan(0)
+    expect(/^\s*(?:import|export)\s/m.test(code)).toBe(false)
+    expect(/exports\.default\s*=/.test(code)).toBe(true)
+    expect(code).toContain('require(')
+  })
+
+  it('requires only the modules the app provides', () => {
+    const required = requiredModules(readBundle())
+    // Without this the case would pass on a bundle whose requires the regex never saw.
+    expect(required.length).toBeGreaterThan(0)
+    expect(required.filter((specifier) => !isProvided(specifier))).toEqual([])
+  })
+
+  it('evaluates as one CommonJS module, through the modules the app provides', async () => {
+    const code = readBundle()
+    // The host evaluates instead of importing, with a `require` that answers only for the
+    // modules it provides. This is that evaluator, reduced to what the bundle asks for.
+    const provided = new Map<string, unknown>([
+      ['@opencode/plugin/gui', await import('@opencode/plugin/gui')],
+      ['@opencode/plugin/rpc', await import('@opencode/plugin/rpc')],
+    ])
+    const sandbox = (specifier: string): unknown => {
+      const module = provided.get(specifier)
+      if (module === undefined) throw new Error(`the app does not provide ${specifier}`)
+      return module
+    }
+    const loaded = { exports: {} as Record<string, unknown> }
+    new Function('require', 'module', 'exports', code)(sandbox, loaded, loaded.exports)
+
+    const definition = loaded.exports.default as {
+      readonly id?: unknown
+      readonly setup?: unknown
+    }
+    expect(typeof definition.setup).toBe('function')
+    // The host assigns the server plugin's id; a bundle that declares one is a bundle the
+    // host will not load.
+    expect(definition.id).toBeUndefined()
+  })
+})
+
+describe('the command the GUI registers', () => {
+  interface Shown {
+    readonly title: string
+    readonly description?: string
+    readonly variant?: string
+  }
+
+  /** A window, as far as this entry touches it: one registry, one toast corner, one client. */
+  function fakeWindow(webOpen: () => Promise<unknown>): {
+    readonly ctx: WindowContext
+    readonly added: { registry: unknown; item: unknown }[]
+    readonly toasts: Shown[]
+    readonly opened: { count: number }
+  } {
+    const added: { registry: unknown; item: unknown }[] = []
+    const toasts: Shown[] = []
+    const opened = { count: 0 }
+    const ctx = {
+      add: (registry: unknown, item: unknown) => {
+        added.push({ registry, item })
+      },
+      toast: {
+        show: (options: Shown) => {
+          toasts.push(options)
+          return { dismiss: () => {} }
+        },
+      },
+      client: {
+        rpc: () => ({
+          webOpen: async () => {
+            opened.count += 1
+            return await webOpen()
+          },
+        }),
+      },
+    }
+    return { ctx: ctx as unknown as WindowContext, added, toasts, opened }
+  }
+
+  it('publishes one palette command for the web interface', () => {
+    const { ctx, added } = fakeWindow(async () => ({ origin: 'http://127.0.0.1:1' }))
+    install(ctx)
+    expect(added.map((entry) => (entry.registry as { id?: string }).id)).toEqual([Command.id])
+    expect(added[0]?.item).toMatchObject({ id: 'open', group: 'View' })
+  })
+
+  it('says it opened, and never repeats the address it was given', async () => {
+    const { ctx, added, toasts, opened } = fakeWindow(async () => ({
+      origin: 'http://127.0.0.1:1',
+    }))
+    install(ctx)
+    const command = added[0]?.item as { run: () => Promise<void> }
+    await command.run()
+
+    expect(opened.count).toBe(1)
+    expect(toasts.map((toast) => toast.variant)).toEqual(['success'])
+    // The pairing URL carries the capability token in its fragment; a toast is stored,
+    // logged and shown, so the address must not be in it.
+    expect(JSON.stringify(toasts)).not.toContain('127.0.0.1')
+  })
+
+  it('reports a failure the server raised, and opens nothing', async () => {
+    const { ctx, added, toasts } = fakeWindow(async () => {
+      throw new Error('no port could be bound')
+    })
+    install(ctx)
+    const command = added[0]?.item as { run: () => Promise<void> }
+    await command.run()
+
+    expect(toasts).toEqual([
+      {
+        title: 'PTY sessions could not be opened',
+        description: 'no port could be bound',
+        variant: 'error',
+      },
+    ])
+  })
+})
+
+describe('what the GUI source must not touch', () => {
+  /** Every file under `src/gui/`, however deep. */
+  function guiFiles(dir: string): string[] {
+    return readdirSync(dir).flatMap((name) => {
+      const path = join(dir, name)
+      return statSync(path).isDirectory() ? guiFiles(path) : [path]
+    })
+  }
+
+  it('reaches no capability token and no origin record', () => {
+    const forbidden = [
+      'pairingUrlFor', // builds the URL that carries the token
+      'tokenForOrigin', // reads the token out of the origin record
+      'authHeadersFor',
+      'readOrigins',
+      'origin.json',
+      'token=',
+      '#token',
+    ]
+    const files = guiFiles(GUI_SOURCE)
+    expect(files.length).toBeGreaterThan(0)
+    const offenders = files.flatMap((path) => {
+      const code = readFileSync(path, 'utf8')
+      return forbidden
+        .filter((needle) => code.includes(needle))
+        .map((needle) => `${relative(REPO, path)}: ${needle}`)
+    })
+    expect(offenders).toEqual([])
+  })
+})

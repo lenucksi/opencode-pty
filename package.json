@@ -65,6 +65,7 @@
       "types": "./dist/src/tui/index.d.ts",
       "default": "./dist/src/tui/index.js"
     },
+    "./gui-experimental": "./dist/gui-experimental.cjs",
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
@@ -106,7 +107,8 @@
     "capture:claude": "bun scripts/capture-claude.ts",
     "build:plugin": "tsc -p tsconfig.build.json && bun scripts/copy-tool-texts.ts",
     "build:dev": "bun clean && bun build:plugin && bun run build:licenses && vite build --mode development",
-    "build:prod": "bun clean && bun build:plugin && bun run build:version && bun run build:licenses && vite build --mode production",
+    "build:prod": "bun clean && bun build:plugin && bun run build:version && bun run build:licenses && vite build --mode production && bun run build:gui",
+    "build:gui": "vite build --config vite.gui.config.ts --mode production",
     "build:bin": "bun build --compile --asset dist/web src/cli/entry.ts --outfile dist/bin/agentterm",
     "build:mcp-bin": "bun run build:bin",
     "prepack": "bun build:prod",
@@ -133,7 +135,8 @@
     "react-dom": "^19.3.1",
     "solid-js": "1.9.19",
     "typescript": "^7.0.2",
-    "vite": "8.4.2"
+    "vite": "8.4.2",
+    "vite-plugin-solid": "2.11.17"
   },
   "peerDependencies": {
     "typescript": "^7.0.2",

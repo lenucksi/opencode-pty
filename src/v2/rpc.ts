@@ -37,6 +37,27 @@ export const PtyServerRpc = Rpc.define({
       },
     },
     /**
+     * Start the web server and open it in the machine's browser.
+     *
+     * A desktop window has no shell of its own, so the half that owns the server does the
+     * opening: the pairing URL carries the capability token in its fragment, and a token that
+     * never enters the renderer cannot be stored, toasted, logged or put on a clipboard there.
+     * The answer is the origin alone, which carries no token.
+     *
+     * This STARTS a server, which is the opposite of `origin` above - and that is the point of
+     * it being a separate method: `origin` is asked on a load path, where starting one is
+     * forbidden, while this is asked by a human's click.
+     */
+    webOpen: {
+      input: { type: 'object', properties: {}, additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: { origin: { type: 'string' } },
+        required: ['origin'],
+        additionalProperties: false,
+      },
+    },
+    /**
      * Roll the daemon.
      *
      * The daemon is machine state and the machine is shared: every opencode
