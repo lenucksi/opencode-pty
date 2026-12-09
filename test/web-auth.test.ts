@@ -144,7 +144,9 @@ describe('the 401 matrix', () => {
     expect(enumerated.length).toBeGreaterThan(10)
 
     for (const route of enumerated) {
-      if (route.path === routes.health.path) continue
+      // The two public reads: liveness and the pairing document, both answered
+      // before a caller has a token. Everything else is behind the capability.
+      if (route.path === routes.health.path || route.path === routes.pairing.path) continue
       for (const method of route.methods) {
         const path = route.path.replace(':id', 'pty_missing')
         const response = await fetch(`http://127.0.0.1:${port}${path}`, {
@@ -210,6 +212,34 @@ describe('the minimal health shape', () => {
     expect(body.pid).toBe(process.pid)
     expect(typeof body.uptime).toBe('number')
     expect(body.websocket).toEqual({ connections: expect.any(Number) })
+  })
+})
+
+describe('the pairing document', () => {
+  test('is public, and carries the marker, the document version and the build, nothing else', async () => {
+    const target = await server()
+    const response = await fetch(`http://127.0.0.1:${target.server.url.port}/pairing`)
+    expect(response.status).toBe(200)
+
+    const text = await response.text()
+    const body = JSON.parse(text) as Record<string, unknown>
+    // Exactly three top-level keys: the shape is the contract the page probes.
+    expect(Object.keys(body).sort()).toEqual(['build', 'pairing', 'service'])
+    expect(body.service).toBe('agentterm')
+    expect(body.pairing).toBe(1)
+    expect(Object.keys(body.build as Record<string, unknown>).sort()).toEqual([
+      'commit',
+      'dirty',
+      'version',
+    ])
+
+    // The reduction is deliberate (see src/shared/pairing.ts): the route is
+    // unauthenticated, so nothing that identifies the instance may travel.
+    for (const detail of ['pid', 'uptime', 'generation', 'sessions', 'token', 'websocket']) {
+      expect(body).not.toHaveProperty(detail)
+      expect(text).not.toContain(`"${detail}"`)
+    }
+    expect(text).not.toContain(target.authToken)
   })
 })
 

@@ -86,6 +86,11 @@ origins. It does **not** protect against a process running as the same user
 `GET /health` now answers `{status, service, timestamp}`. Pid, uptime and
 session/socket counts moved to the authenticated `GET /api/server`.
 
+`GET /pairing` answers `{service, pairing, build}` so an unpaired page can name the
+build it is talking to. It is public for the same reason `/health` is, and carries
+only the marker, the document version and `{version, commit, dirty}` — no pid,
+uptime, generation, session ids or counts, paths, environment or token.
+
 ## 1.2.1 → 1.3.0
 
 ### The `agentterm` command replaces the separate bin scripts

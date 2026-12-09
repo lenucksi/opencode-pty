@@ -65,6 +65,11 @@ A browser is paired with `<origin>/#token=<token>`. The fragment is never sent t
 the server, the page keeps the token in this tab's `sessionStorage`, and it strips
 the fragment from the address bar.
 
+`GET /pairing` is the second public route, for the page that has not paired yet: it
+answers `{service, pairing, build}` and deliberately omits pid, uptime, generation,
+session ids and counts, paths, environment and the token — the same reduction
+`GET /health` got, and for the same reader.
+
 Proven by `test/web-auth.test.ts` ("the token itself", "the 401 matrix", "the minimal
 health shape", "the origin record", "the pairing fragment").
 

@@ -8,6 +8,17 @@ export const routes = {
     methods: ['GET'] as const,
   },
   /**
+   * What an unpaired page may know before it holds a token.
+   *
+   * Public like `/health` and for the same reason - the page that asks has no
+   * credential yet - and reduced for the same reason too: the marker, the document
+   * version and the build identity. See `src/shared/pairing.ts`.
+   */
+  pairing: {
+    path: '/pairing',
+    methods: ['GET'] as const,
+  },
+  /**
    * A single-use ticket for a WebSocket upgrade.
    *
    * The capability token must not appear in a WebSocket URL - a proxy log or a

@@ -1,10 +1,36 @@
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
+import type { BuildInfo } from './src/shared/build-info.ts'
+import { parseBuildInfo } from './src/plugin/pty/read-build-info.ts'
+
+/**
+ * The build identity of the page's own bundle, baked in at build time.
+ *
+ * Read here, not from the server at runtime: a page served by a stale server
+ * still knows which build *it* was built from, and the two are exactly the pair a
+ * reader needs to compare. `parseBuildInfo` is the server's own parser, so the
+ * browser and the server cannot disagree about what a stamp is. Nothing to read
+ * (`build:dev`, or a build that ran before the stamp was written) means `null` -
+ * a fabricated version is worse than none.
+ */
+function bundleBuild(): BuildInfo | null {
+  try {
+    const raw = readFileSync(path.resolve(import.meta.dirname, 'dist', 'build-info.json'), 'utf8')
+    return parseBuildInfo(raw)
+  } catch {
+    return null
+  }
+}
+
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react()],
+  define: {
+    __AGENTTERM_BUILD__: JSON.stringify(bundleBuild()),
+  },
   root: 'src/web/client',
   resolve: {
     alias: [

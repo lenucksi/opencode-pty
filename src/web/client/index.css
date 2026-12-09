@@ -1726,3 +1726,144 @@ span.settings-build-value {
   white-space: pre-wrap;
   color: var(--fg-muted);
 }
+
+/* ------------------------------------------------------------ pairing page */
+
+/*
+ * The page an unpaired tab lands on. It is the first screen a reader sees of this
+ * product, so it carries the brand and explains its own state instead of printing
+ * one line. One centred column, 40rem wide, that scrolls: the content is longer
+ * than a short viewport and clipping it would hide the part that tells you what to
+ * do. Every colour comes from a theme token; `--fg-muted` is the floor for text.
+ */
+.pairing {
+  height: 100%;
+  overflow-y: auto;
+  display: flex;
+  justify-content: center;
+}
+.pairing-column {
+  width: 100%;
+  max-width: 40rem;
+  padding: 48px 24px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.pairing-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--accent);
+}
+.pairing-brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.pairing-wordmark {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  color: var(--fg);
+}
+.pairing-claim {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  color: var(--fg-muted);
+}
+.pairing-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pairing-title {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--fg);
+}
+.pairing-lead {
+  max-width: 60ch;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--fg-muted);
+}
+.pairing-link {
+  color: var(--accent);
+}
+.pairing-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pairing-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+/* Label column sized to its content; the values wrap under it. */
+.pairing-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 20px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.pairing-facts dt {
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+.pairing-facts dd {
+  color: var(--fg);
+}
+.pairing-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--fg-muted);
+}
+.pairing-surface {
+  font-weight: 600;
+  color: var(--fg);
+}
+/* A command is there to be copied whole, so a click selects all of it. */
+.pairing-command {
+  padding: 1px 5px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  color: var(--fg);
+  user-select: all;
+}
+.pairing-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+.pairing-build-note {
+  color: var(--fg-muted);
+}
+.pairing-footer a {
+  color: var(--accent);
+}
+.pairing-footer-sep {
+  color: var(--border);
+}

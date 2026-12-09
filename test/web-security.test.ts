@@ -281,6 +281,26 @@ describe('the request guard', () => {
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toContain('text/html')
   })
+
+  // The pairing document is public by design, but public is not unguarded: it is
+  // reached through the same provenance check as the shell, so a foreign origin
+  // cannot read it (and a page it redirects cannot be used to probe the port).
+  it('serves the pairing document while keeping the provenance guard on it', async () => {
+    await using server = await PTYServer.createServer({ hostname: '127.0.0.1', port: 0 })
+    const base = `http://127.0.0.1:${server.server.url.port}`
+
+    const allowed = await fetch(`${base}/pairing`)
+    expect(allowed.status).toBe(200)
+    expect(await allowed.json()).toMatchObject({ service: 'agentterm', pairing: 1 })
+
+    const foreign = await fetch(`${base}/pairing`, { headers: { origin: 'http://evil.example' } })
+    expect(foreign.status).toBe(403)
+
+    const rebound = await fetch(`${base}/pairing`, {
+      headers: { host: `evil.example:${server.server.url.port}` },
+    })
+    expect(rebound.status).toBe(403)
+  })
 })
 
 describe('the WebSocket upgrade guard', () => {

@@ -13,6 +13,7 @@ import {
 import { routes } from '../shared/routes.ts'
 import { CallbackManager } from './callback-manager.ts'
 import { handleHealth } from './handlers/health.ts'
+import { handlePairing } from './handlers/pairing.ts'
 import { getPtyManager } from '../../plugin/pty/manager.ts'
 import { getParentSessions } from './handlers/parent-sessions.ts'
 import { handleServerInfo } from './handlers/server-info.ts'
@@ -321,6 +322,9 @@ export class PTYServer implements Disposable {
         '/index.html': publicGuarded(() => serveIndexHtml()),
         [routes.websocket.path]: (req: Request) => handleUpgrade(this.server, req, this.tickets),
         [routes.health.path]: () => handleHealth(),
+        // Public for the same reason as `/health`, and still behind the provenance
+        // guard: the answer is small, but it is not for a foreign origin.
+        [routes.pairing.path]: publicGuarded(() => handlePairing()),
         [routes.wsTicket.path]: {
           POST: guarded(
             () => new JsonResponse({ ticket: this.mintTicket(), expiresInMs: TICKET_TTL_MS }),

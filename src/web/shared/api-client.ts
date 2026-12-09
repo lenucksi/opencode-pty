@@ -14,6 +14,7 @@ import type { LicensesResponse } from './licenses.ts'
 import type { UsageDocsResponse } from './usage-docs.ts'
 import type { OutputFilterMode } from '../../plugin/pty/filter-mode.ts'
 import { getAuthToken, setAuthToken } from './auth-token.ts'
+import { PAIRING_REASON_SERVER_RESTARTED, rememberPairingReason } from './pairing-reason.ts'
 
 /** What a roll of the daemon answered. */
 export interface DaemonRestartResponse {
@@ -114,6 +115,9 @@ export async function apiFetchJson<
   if (response.status === 401 && typeof window !== 'undefined' && getAuthToken() !== null) {
     // The server minted a new token (it restarted). Keeping the stale one would
     // leave a page whose every request fails; pairing again is the only way back.
+    // The reason survives the reload so the pairing page can say *why* it is
+    // asking, instead of reading like a visit that never had a token.
+    rememberPairingReason(PAIRING_REASON_SERVER_RESTARTED)
     setAuthToken(null)
     window.location.reload()
   }
