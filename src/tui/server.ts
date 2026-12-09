@@ -1,3 +1,4 @@
+import { isPairing } from '../shared/pairing.ts'
 import {
   authHeadersFor,
   candidateOrigins,
@@ -5,6 +6,7 @@ import {
   readOrigins,
 } from '../shared/runtime.ts'
 import { decodeScreen, isPtyHealth, type PanelSession, type ScreenContent } from './lib.ts'
+import type { WebRoute } from './web-state.ts'
 
 /**
  * Everything the panel needs from the PTY server, over HTTP.
@@ -116,7 +118,38 @@ export async function findAnyHealthyOrigin(): Promise<string | null> {
   return null
 }
 
-/** The sessions the server knows about, live and archived. */
+/**
+ * Whether a server serves the pairing document.
+ *
+ * The one route a browser tab needs before it holds a token, so this is the honest answer to
+ * "can this machine be paired with" - and it is three answers, not two, because `absent` and
+ * `unreachable` want different things from the reader: a server that answers `/health` (the
+ * origin was already verified) but has no `/pairing` is an old build whose tab would show the
+ * pairing screen with nothing to pair against, so the fix is a roll; nothing answering at all
+ * means there is no web server yet, and opening one is what `/pty web` does.
+ *
+ * A non-ok status is `absent` rather than a failure: the only server this is asked about has
+ * just answered `/health` with a PTY payload, so a route it does not have is a build without
+ * it. A body that does not parse is read the same way, for the same reason.
+ */
+export async function pairingRoute(origin: string): Promise<WebRoute> {
+  let res: Response
+  try {
+    res = await fetchWithTimeout(`${origin}/pairing`)
+  } catch (_) {
+    return 'unreachable'
+  }
+  if (!res.ok) return 'absent'
+  try {
+    return isPairing(await res.json()) ? 'pairing' : 'absent'
+  } catch (_) {
+    return 'absent'
+  }
+}
+
+/**
+ * The sessions the server knows about, live and archived.
+ */
 export async function listSessions(origin: string): Promise<PanelSession[]> {
   const res = await fetchWithTimeout(`${origin}/api/sessions`)
   if (!res.ok) throw new Error(`the server answered ${res.status}`)

@@ -13,6 +13,7 @@ import {
   rowTone,
 } from './lib.ts'
 import { daemonLabel, type DaemonStatus } from './daemon-state.ts'
+import { webLabel, type WebRoute } from './web-state.ts'
 import {
   emptyListLabel,
   finishedRows,
@@ -84,8 +85,23 @@ export interface PanelView {
    * bottom, where the archive's size already lives.
    */
   readonly daemon: DaemonStatus
-  /** Roll the daemon. */
-  readonly onRestartDaemon: (event: MouseEvent) => void
+  /**
+   * What the web interface answered, and the row that leads to it.
+   *
+   * The third thing in the footer, beside the archive and the daemon: all three are about
+   * the machine rather than about a session. It is drawn whether or not a server answers -
+   * "no server" is the state a reader is in right before they open one.
+   */
+  readonly web: WebRoute
+  /**
+   * Open the web dialog, from either footer line.
+   *
+   * One callback for both rows on purpose: the dialog carries the web interface's two
+   * answers (`Open in browser`, `Restart the daemon`), and a second handler would be a
+   * second way to reach the same dialog - which is how two copies of the roll's confirm
+   * come to exist.
+   */
+  readonly onOpenWeb: (event: MouseEvent) => void
   /** Fold or unfold one group's rows. */
   readonly onToggleGroup: (key: string) => void
   /** Clear the active filter. */
@@ -339,16 +355,19 @@ export function sidebarView(view: PanelView) {
 }
 
 /**
- * The footer contribution: the archive's size and the daemon.
+ * The footer contribution: the archive's size, the web interface and the daemon.
  *
  * A separate slot rather than another header row, because the sidebar's bottom is the
  * one place a summary does not push the built-in items down - and the count is the
  * least interesting thing on the screen, so it should cost the least space.
  *
- * The daemon's line is the second row of it, and the reason it is HERE and not in
- * the header: the header is about the list and its actions (the filter, the clear),
- * and a roll of the daemon is not an action on the list. The footer is the one
- * place in the sidebar that talks about the machine.
+ * The web and daemon lines are the machine's, and the reason they are HERE and not in
+ * the header: the header is about the list and its actions (the filter, the clear), and
+ * neither opening a browser nor rolling a process is an action on the list. The footer is
+ * the one place in the sidebar that talks about the machine.
+ *
+ * Both point the pointer at the same dialog, because the roll it offers ends every session
+ * the daemon owns and so has to ask first - and a dialog needs a control to open it.
  */
 export function sidebarFooterView(view: PanelView) {
   return jsx('box', {
@@ -377,11 +396,28 @@ export function sidebarFooterView(view: PanelView) {
       jsx('text', {
         fg: view.tones.muted,
         wrapMode: 'none',
-        // `onMouseDown` ONLY, and stopped: this line sits under the archive's, and
-        // the click that rolls the daemon must not also expand the archive.
-        onMouseDown: (event: MouseEvent) => {
+        // UP, unlike the archive's line above it: this one opens a DIALOG, and a dialog
+        // opened on the press half of a click sees the release land outside its brand-new
+        // modal and dismiss itself. The press is stopped so it does not reach the archive
+        // line and expand it on the way.
+        onMouseDown: (event: MouseEvent) => event.stopPropagation(),
+        onMouseUp: (event: MouseEvent) => {
           event.stopPropagation()
-          view.onRestartDaemon(event)
+          view.onOpenWeb(event)
+        },
+        // An accessor, so the line follows the poll: it names what the web interface
+        // answered, and while a roll runs it says so.
+        children: (): string => webLabel(view.web, view.daemon.restarting),
+      }),
+      jsx('text', {
+        fg: view.tones.muted,
+        wrapMode: 'none',
+        // The daemon's own line, and the same dialog: it used to roll on a plain click,
+        // which ended every session on the machine without asking.
+        onMouseDown: (event: MouseEvent) => event.stopPropagation(),
+        onMouseUp: (event: MouseEvent) => {
+          event.stopPropagation()
+          view.onOpenWeb(event)
         },
         // An accessor, so the line follows the roll: it says "restarting…" while
         // one runs, and names the daemon that answered the last one.

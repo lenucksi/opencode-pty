@@ -6,7 +6,14 @@ import type { PanelSession } from '../src/tui/lib.ts'
 import { DAEMON_IDLE, type DaemonStatus } from '../src/tui/daemon-state.ts'
 import { groupsForDisplay } from '../src/tui/panel-state.ts'
 import { dialogRows, dialogSize, outputDialogView } from '../src/tui/output-dialog.ts'
-import { clearTargetCount, type PanelView, REMOVE_GLYPH, sidebarView } from '../src/tui/render.ts'
+import {
+  clearTargetCount,
+  type PanelView,
+  REMOVE_GLYPH,
+  sidebarFooterView,
+  sidebarView,
+} from '../src/tui/render.ts'
+import { webLabel, type WebRoute } from '../src/tui/web-state.ts'
 
 /**
  * What the panel draws, rendered headlessly.
@@ -35,7 +42,7 @@ interface Handlers {
   onClear: () => void
   onOpen: (session: PanelSession) => void
   onRemove: (session: PanelSession) => void
-  onRestartDaemon: () => void
+  onOpenWeb: () => void
 }
 
 const handlers = (): Handlers & { calls: string[] } => {
@@ -49,7 +56,7 @@ const handlers = (): Handlers & { calls: string[] } => {
     onClear: () => calls.push('clear'),
     onOpen: (s) => calls.push(`open:${s.id}`),
     onRemove: (s) => calls.push(`remove:${s.id}`),
-    onRestartDaemon: () => calls.push('restart-daemon'),
+    onOpenWeb: () => calls.push('web-dialog'),
   }
 }
 
@@ -69,9 +76,10 @@ interface ViewInput {
   readonly collapsedGroups?: readonly string[]
   readonly showFinished?: boolean
   readonly daemon?: DaemonStatus
+  readonly web?: WebRoute
 }
 
-const view = (input: ViewInput = {}): PanelView => {
+const view = (input: ViewInput = {}): PanelView & { calls: string[] } => {
   const sessions = input.sessions ?? []
   const visible = input.visible ?? sessions
   return {
@@ -90,6 +98,7 @@ const view = (input: ViewInput = {}): PanelView => {
     collapsedGroups: input.collapsedGroups ?? [],
     showFinished: input.showFinished ?? false,
     daemon: input.daemon ?? DAEMON_IDLE,
+    web: input.web ?? 'unreachable',
     ...handlers(),
   }
 }
@@ -469,6 +478,85 @@ describe('sidebarView with a filter', () => {
       sidebarView(view({ sessions: [session({ id: 'a', title: 'build', status: 'running' })] }))
     )
     expect(plain.split('\n')[0]).not.toContain('✕')
+  })
+})
+
+describe('sidebarFooterView', () => {
+  test('draws the archive, the web interface and the daemon, in that order', async () => {
+    const text = await frame(() =>
+      sidebarFooterView(
+        view({
+          sessions: [session({ status: 'exited', exitCode: 1 })],
+          web: 'pairing',
+          daemon: { restarting: false, pid: 4242 },
+        })
+      )
+    )
+    const lines = text.split('\n')
+    const archive = lines.findIndex((line) => line.includes('finished'))
+    const web = lines.findIndex((line) => line.includes('web ·'))
+    const daemon = lines.findIndex((line) => line.includes('daemon'))
+    expect(archive).toBeGreaterThanOrEqual(0)
+    expect(web).toBeGreaterThan(archive)
+    expect(daemon).toBeGreaterThan(web)
+    expect(lines[web]).toContain('web · pair')
+    expect(lines[daemon]).toContain('daemon 4242 · restart')
+  })
+
+  // Always drawn, and this is the state a reader is in right before they open one: a line
+  // that vanished when nothing answered would offer no way to the action that starts it.
+  test('draws the web line even when nothing answers', async () => {
+    const text = await frame(() => sidebarFooterView(view({ sessions: [], web: 'unreachable' })))
+    expect(text).toContain('web · no server')
+    expect(text).not.toContain('finished')
+  })
+
+  test('names a daemon that predates the pairing route', async () => {
+    const text = await frame(() =>
+      sidebarFooterView(view({ web: 'absent', daemon: { restarting: false, pid: 7 } }))
+    )
+    expect(text).toContain('web · daemon too old')
+  })
+
+  test('says a roll is running, so the rest of the footer is about to be stale', async () => {
+    const text = await frame(() =>
+      sidebarFooterView(view({ web: 'pairing', daemon: { restarting: true, pid: 7 } }))
+    )
+    expect(text).toContain('web · restarting…')
+    expect(text).toContain('daemon · restarting…')
+  })
+
+  // Both rows open the same dialog: the roll it offers ends every session on the machine,
+  // so it has to ask first - and a plain click that ended them was the bug this replaced.
+  test('opens the dialog from either row, and never rolls from the footer', async () => {
+    const built = view({ web: 'pairing', daemon: { restarting: false, pid: 4242 } })
+    const setup = await testRender((() => sidebarFooterView(built)) as never, {
+      width: 60,
+      height: 6,
+    })
+    await setup.renderOnce()
+    const frameText = setup.captureCharFrame()
+    const webRow = frameText.split('\n').findIndex((line) => line.includes('web ·'))
+    const daemonRow = frameText.split('\n').findIndex((line) => line.includes('daemon'))
+    if (webRow < 0 || daemonRow < 0) throw new Error('the footer draws no row to click')
+
+    await setup.mockMouse.click(4, webRow)
+    await setup.renderOnce()
+    await setup.mockMouse.click(4, daemonRow)
+    await setup.renderOnce()
+
+    expect(built.calls).toEqual(['web-dialog', 'web-dialog'])
+  })
+})
+
+describe('webLabel', () => {
+  // Four labels for three answers plus a roll: the word carries the state, so there is no
+  // glyph to explain and no colour a reader has to learn.
+  test('names each answer', () => {
+    expect(webLabel('pairing', false)).toBe('web · pair')
+    expect(webLabel('absent', false)).toBe('web · daemon too old')
+    expect(webLabel('unreachable', false)).toBe('web · no server')
+    expect(webLabel('pairing', true)).toBe('web · restarting…')
   })
 })
 

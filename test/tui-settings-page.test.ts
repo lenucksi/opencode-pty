@@ -29,7 +29,6 @@ import {
   createSettingsPage,
   SETTINGS_COMMAND_ID,
   SETTINGS_PAGE_NAME,
-  SETTINGS_SLASH,
   settingsView,
 } from '../src/tui/settings-page.ts'
 
@@ -394,7 +393,9 @@ describe('createSettingsPage', () => {
     return { context, pages, navigated, layers, store }
   }
 
-  test('claims the page and registers the palette and slash command', () => {
+  // `/pty settings` is the slash route now, and one name for one page is enough: the
+  // command keeps its id and palette entry, so a reader who bound it keeps the key.
+  test('claims the page and registers the palette command without a slash name', () => {
     const { context, pages, layers } = host()
     createSettingsPage({
       context,
@@ -407,10 +408,32 @@ describe('createSettingsPage', () => {
     const command = layers
       .flatMap((layer) => layer.commands ?? [])
       .find((entry) => entry.id === SETTINGS_COMMAND_ID)
-    expect(command?.slash?.name).toBe(SETTINGS_SLASH)
+    expect(command).toBeDefined()
+    expect(command?.slash).toBeUndefined()
+    expect((command as { palette?: boolean } | undefined)?.palette).toBe(true)
   })
 
-  test('the command opens the page and reads the answers', async () => {
+  // The handler `/pty settings` runs: exported through the page object so the two routes
+  // cannot disagree about opening it, and the read is part of opening - a navigate without
+  // it draws a page of empty sections.
+  test('open() navigates and reads, which is what `/pty settings` calls', async () => {
+    const { context, navigated, store } = host()
+    const page = createSettingsPage({
+      context,
+      findOrigin: async () => null,
+      tones: () => tones,
+      debug: () => {},
+    })
+    page.register()
+    page.open()
+    expect(navigated).toEqual([{ type: 'plugin', name: SETTINGS_PAGE_NAME }])
+    // `open` starts the read without awaiting it (the command must not hold the input for
+    // a slow server); settling it here keeps the store from being written after the case.
+    await page.load()
+    expect(store.modeNote).toBe('no PTY server is running for this project')
+  })
+
+  test('the command runs the same handler as open()', async () => {
     const { context, navigated, layers, store } = host()
     const page = createSettingsPage({
       context,

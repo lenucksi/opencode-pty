@@ -35,7 +35,7 @@ import {
  *
  * A router page rather than a session panel, because none of it belongs to one process:
  * the filter mode is the server's, the build is the server's, and the docs and licences
- * are the project's. The palette and `/pty-settings` are the way in; `← back` is the way
+ * are the project's. The palette and `/pty settings` are the way in; `← back` is the way
  * out, because the host gives a plugin page no close key of its own.
  *
  * Read-mostly: the ONLY mutation here is the filter mode, and the page re-reads it after
@@ -44,7 +44,6 @@ import {
 
 export const SETTINGS_PAGE_NAME = 'pty-settings'
 export const SETTINGS_COMMAND_ID = 'opencode-pty.settings'
-export const SETTINGS_SLASH = 'pty-settings'
 
 /** Ephemeral: the answers are the server's, and a remembered copy would go stale. */
 const SETTINGS_KEY = 'opencode-pty.settings'
@@ -62,6 +61,14 @@ export interface SettingsPage {
   readonly register: () => void
   /** Read the four routes again. */
   readonly load: () => Promise<void>
+  /**
+   * Open the page and read it.
+   *
+   * Exported through this object because two commands reach it - the palette entry and
+   * `/pty settings` - and a second copy of "navigate, then read" is a second place to
+   * forget the read, which shows as a page of empty sections.
+   */
+  readonly open: () => void
 }
 
 /** Colour for a line, from the theme slots the sidebar and the panel already use. */
@@ -255,14 +262,14 @@ export function createSettingsPage(deps: SettingsDeps): SettingsPage {
           description: 'Filter mode, build and retention, the docs and the licences.',
           group: 'opencode-pty',
           palette: true,
-          slash: { name: SETTINGS_SLASH },
-          // No keybind on purpose: any guess could collide with the host's own, and the
-          // id lets it be bound in the user's keymap config.
+          // No keybind and no slash name on purpose: any key guess could collide with the
+          // host's own, and `/pty settings` is the way in - the command keeps its id, its
+          // palette entry and whatever key a reader bound.
           run: () => open(),
         },
       ],
     }))
   }
 
-  return { register, load }
+  return { register, load, open }
 }

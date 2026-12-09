@@ -8,6 +8,7 @@ import {
 import { DAEMON_IDLE, type DaemonStatus } from './daemon-state.ts'
 import { isFinished, type PanelSession, truncateText } from './lib.ts'
 import { mergeIdentical, sameGroup } from './row-identity.ts'
+import type { WebRoute } from './web-state.ts'
 
 /**
  * The panel's state, and every transition it can make.
@@ -42,6 +43,8 @@ export interface PanelState {
   dialog: DialogState | null
   /** What the sidebar knows about the daemon behind the list. */
   daemon: DaemonStatus
+  /** Whether the web interface can be paired with, as the last poll found it. */
+  web: WebRoute
 }
 
 /**
@@ -87,6 +90,9 @@ export function initialPanelState(): PanelState {
     lastStartError: null,
     dialog: null,
     daemon: DAEMON_IDLE,
+    // What the line says before the first answer: nothing is known to be listening, and the
+    // click that finds out is the one the line offers.
+    web: 'unreachable',
   }
 }
 
@@ -347,6 +353,7 @@ export function noteNoServer(state: PanelState, asked: boolean): void {
     : IDLE_STATUS
   // Same reason as `noteUnreachable`: the last list is the last list, not nothing.
   state.origin = null
+  state.web = 'unreachable'
 }
 
 /** The list arrived. Also the reset point: a working server clears the backoff. */
@@ -381,6 +388,14 @@ export function noteUnreachable(state: PanelState, error: unknown): void {
   // every timeout, which reads as a reload.
   state.status = 'server unreachable'
   state.lastStartError = String(error)
+  // The web line is about the same server, so a dead one is answered the same way: nothing
+  // listens, and the click on the line is what starts one.
+  state.web = 'unreachable'
+}
+
+/** What the web interface answered, as the poll found it. */
+export function noteWebRoute(state: PanelState, route: WebRoute): void {
+  state.web = route
 }
 
 /** Why a start attempt failed, remembered so the header can name the cause. */

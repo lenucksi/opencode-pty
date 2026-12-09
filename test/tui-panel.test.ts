@@ -122,10 +122,11 @@ interface Observed {
   layers: {
     commands?: readonly {
       id?: string
-      run?: () => void
+      run?: (input?: string) => unknown
       palette?: boolean
       bind?: string
       enabled?: () => boolean
+      slash?: { name: string; aliases?: readonly string[]; arguments?: true }
     }[]
   }[]
   /**
@@ -135,6 +136,20 @@ interface Observed {
   toasts: Toast[]
   dialogs: { close?: () => void }[]
   confirms: { title: string; message: string }[]
+  /** What the plugin's pickers were opened with, in order. */
+  selects: {
+    title: string
+    placeholder?: string
+    options: readonly { value: string; title: string; description?: string; disabled?: boolean }[]
+  }[]
+  /** What the plugin alerted with, in order. */
+  alerts: { title: string; message: string }[]
+  /** What `dialog.select` answers. `undefined` is the dismissed picker. */
+  answerSelect?: string
+  /** What `dialog.confirm` answers. */
+  answerConfirm: boolean
+  /** How often the server half was asked to open the web interface. */
+  webOpens: number
   /** `create`, `command`, `remove` — in order. */
   sessionCalls: string[]
   /** Stands in for the server-side effect of `pty-show-server-url`. */
@@ -283,6 +298,12 @@ function makeContext(observed: Observed): TuiContext {
       },
       // Which process is the daemon, for the footer's line.
       daemonStatus: async (): Promise<{ pid: number }> => ({ pid: 4242 }),
+      // The server half opens the paired page: the pairing URL carries the capability
+      // token, so only the origin comes back - which is exactly what a toast can show.
+      webOpen: async (): Promise<{ origin: string }> => {
+        observed.webOpens += 1
+        return { origin: observed.rpcOrigin ?? 'http://127.0.0.1:4200' }
+      },
       // The plugin's own events: how the server half says what a command did.
       events: {
         on: (name: string, handler: (event: { data: unknown }) => void): (() => void) => {
@@ -341,7 +362,20 @@ function makeContext(observed: Observed): TuiContext {
       clear: (): void => {},
       confirm: async (options: { title: string; message: string }) => {
         observed.confirms.push(options)
-        return false
+        return observed.answerConfirm
+      },
+      // The footer's dialog and the `/pty` picker. Only what the plugin reads is modelled;
+      // the options are recorded as given, because the copy IS the thing under test.
+      select: async (options: {
+        title: string
+        placeholder?: string
+        options: readonly { value: string; title: string; disabled?: boolean }[]
+      }) => {
+        observed.selects.push(options)
+        return observed.answerSelect
+      },
+      alert: async (options: { title: string; message: string }) => {
+        observed.alerts.push(options)
       },
       // The host renders the prompt and handles the typing, which is why the filter needs no
       // key handling of its own. Only the fields the plugin reads are modelled.
@@ -445,6 +479,10 @@ function observed(onCommand?: () => Promise<void>): Observed {
     noticeHandlers: [],
     dialogs: [],
     confirms: [],
+    selects: [],
+    alerts: [],
+    answerConfirm: false,
+    webOpens: 0,
     sessionCalls: [],
     stores: new Map(),
     sessionTitles: {},
@@ -770,12 +808,16 @@ describe('the PTY sidebar panel', () => {
   // mark is the action id it sent with the request.
   test('stays quiet about the notice its own roll caused', async () => {
     const seen = observed()
+    // The footer's line opens the dialog now, so the roll comes through its two answers.
+    seen.answerSelect = 'restart'
+    seen.answerConfirm = true
     await tuiPanel.setup(makeContext(seen))
 
     const subscription = seen.noticeHandlers.find((entry) => entry.name === 'notice')
     if (!subscription) throw new Error('the panel subscribed to nothing')
 
     await clickDaemonLine(seen)
+    await waitFor(() => (seen.daemonRollIds.length > 0 ? true : undefined))
     const ownId = seen.daemonRollIds.at(-1)
     if (ownId === undefined) throw new Error('the roll carried no action id')
     const before = seen.toasts.length
@@ -1255,21 +1297,55 @@ describe('the PTY sidebar panel', () => {
     expect(seen.sessionCalls).not.toContain('create')
   })
 
-  // The daemon's line is in the footer, and it rolls the daemon. The roll is asked
-  // of the half that owns the client - the server half, over the plugin's own RPC -
-  // because the TUI is a different process and the daemon belongs to the server.
-  test('the footer rolls the daemon when its line is clicked', async () => {
-    const seen = observed()
-    await tuiPanel.setup(makeContext(seen))
-    await waitFor(() =>
-      panelStore(seen).status === 'starting…' ? undefined : panelStore(seen).status
-    )
+  // The daemon's line is in the footer, and a plain click on it used to roll the daemon -
+  // which ends every session the machine's daemon owns, with no question. The dialog is the
+  // confirmation that was missing, and it is now the only path to a roll.
+  test('the footer opens the dialog instead of rolling the daemon', async () => {
+    const server = await PTYServer.createServer({ hostname: '127.0.0.1', directory: project })
+    try {
+      const seen = observed()
+      await tuiPanel.setup(makeContext(seen))
+      await waitFor(() => (panelStore(seen).web === 'pairing' ? true : undefined))
 
-    const frame = await footerFrame(seen)
-    expect(frame).toContain('daemon')
+      const frame = await footerFrame(seen)
+      expect(frame).toContain('daemon')
+      // The web line is beside it, and always drawn: it is the way to the web interface and
+      // the state of its pairing route in one row.
+      expect(frame).toContain('web · pair')
 
-    await clickDaemonLine(seen)
-    expect(seen.daemonRolls).toBe(1)
+      await clickDaemonLine(seen)
+      expect(seen.daemonRolls).toBe(0)
+      expect(seen.selects[0]?.title).toBe('PTY web interface')
+      expect(seen.selects[0]?.options.map((option) => option.title)).toEqual([
+        'Open in browser',
+        'Restart the PTY daemon',
+      ])
+    } finally {
+      server[Symbol.dispose]()
+    }
+  })
+
+  // A machine with a running session: the roll is offered, and choosing it asks first.
+  test('the dialog asks before the roll ends a running session', async () => {
+    const server = await PTYServer.createServer({ hostname: '127.0.0.1', directory: project })
+    try {
+      const seen = observed()
+      seen.answerSelect = 'restart'
+      seen.answerConfirm = false
+      await spawnSession('live', 'sleep', ['30'])
+      await tuiPanel.setup(makeContext(seen))
+      await waitForRow(seen, 'live', 'running')
+
+      await clickDaemonLine(seen)
+      await waitFor(() => (seen.confirms.length > 0 ? true : undefined))
+
+      expect(seen.confirms[0]?.title).toBe('Restart the PTY daemon?')
+      expect(seen.confirms[0]?.message).toContain('This ends 1 session.')
+      // Declined: nothing was rolled, which is the whole point of the question.
+      expect(seen.daemonRolls).toBe(0)
+    } finally {
+      server[Symbol.dispose]()
+    }
   })
 
   // The session panel is the host's own place for an extra view of a session, and a PTY
@@ -1950,5 +2026,191 @@ describe('the PTY sidebar panel', () => {
     } finally {
       server[Symbol.dispose]()
     }
+  })
+})
+
+/**
+ * `/pty`, the one command with subcommands.
+ *
+ * Driven through the command the plugin actually registered, with the argument the host
+ * would hand it (`parseSlashHead`'s raw remainder), because the wiring between a word and
+ * the action behind it is the whole feature: each action has its own test elsewhere, and
+ * what is new here is that the word reaches it - and that an alias or a typo lands on the
+ * picker rather than on nothing.
+ */
+describe('/pty', () => {
+  /** The command as the host sees it, with the argument the prompt would pass. */
+  async function ptyCommand(seen: Observed) {
+    const command = seen.layers
+      .flatMap((layer) => layer.commands ?? [])
+      .find((entry) => entry.slash?.name === 'pty')
+    if (!command?.run) throw new Error('the plugin registered no /pty command')
+    return command
+  }
+
+  async function type(seen: Observed, input?: string): Promise<void> {
+    await (await ptyCommand(seen)).run?.(input)
+  }
+
+  test('is one command with the argument kept, and the four old names as aliases', async () => {
+    const seen = observed()
+    await tuiPanel.setup(makeContext(seen))
+    const command = await ptyCommand(seen)
+
+    expect(command.slash).toEqual({
+      name: 'pty',
+      arguments: true,
+      aliases: ['pty-sessions', 'pty-filter', 'pty-settings', 'pty-scope'],
+    })
+    expect(command.palette).toBe(true)
+    // The four commands they replaced are still there, with their ids and palette entries,
+    // and without a slash name: two names for one action is one name too many.
+    const commands = seen.layers.flatMap((layer) => layer.commands ?? [])
+    for (const id of [
+      'opencode-pty.session-panel',
+      'opencode-pty.sidebar.filter',
+      'opencode-pty.sidebar.scope',
+      'opencode-pty.settings',
+    ]) {
+      const kept = commands.find((entry) => entry.id === id)
+      expect(kept).toBeDefined()
+      expect(kept?.palette).toBe(true)
+      expect(kept?.slash).toBeUndefined()
+    }
+  })
+
+  // No word: the picker is the help, which is why there is no `help` word to type.
+  test('with nothing after it, lists every word with its explanation', async () => {
+    const seen = observed()
+    await tuiPanel.setup(makeContext(seen))
+    await type(seen)
+
+    expect(seen.selects).toHaveLength(1)
+    expect(seen.selects[0]?.title).toBe('PTY')
+    expect(seen.selects[0]?.options.map((option) => option.title)).toEqual([
+      'sessions',
+      'web',
+      'url',
+      'filter',
+      'scope',
+      'settings',
+      'restart',
+    ])
+    for (const option of seen.selects[0]?.options ?? []) {
+      expect(option.description?.length ?? 0).toBeGreaterThan(20)
+    }
+  })
+
+  // The host hands over whatever followed the name, one separator removed - the space the
+  // reader typed stays. Trimming it is what makes a two-space `/pty  web` work.
+  test('runs the word it was given, whatever case and spacing', async () => {
+    const seen = observed()
+    await tuiPanel.setup(makeContext(seen))
+    await type(seen, ' WEB')
+
+    expect(seen.webOpens).toBe(1)
+    expect(seen.toasts.at(-1)?.message).toContain('PTY web interface opened at')
+  })
+
+  test('an alias runs the word it stands for', async () => {
+    const seen = observed()
+    await tuiPanel.setup(makeContext(seen))
+    await type(seen, 'pair')
+    expect(seen.webOpens).toBe(1)
+  })
+
+  test('sessions opens the panel on this conversation', async () => {
+    const seen = observed()
+    await tuiPanel.setup(makeContext(seen))
+    await type(seen, 'sessions')
+
+    expect(seen.opened).toEqual(['opencode-pty'])
+    expect(seen.activePanel?.name).toBe('opencode-pty')
+  })
+
+  test('url reports the address and opens nothing', async () => {
+    const seen = observed()
+    seen.rpcOrigin = 'http://127.0.0.1:4201'
+    await tuiPanel.setup(makeContext(seen))
+    await type(seen, 'url')
+
+    expect(seen.webOpens).toBe(0)
+    expect(seen.alerts[0]?.message).toContain('http://127.0.0.1:4201')
+    // The address carries no token: a token must never reach this process's UI.
+    expect(seen.alerts[0]?.message).not.toContain('token=')
+  })
+
+  test('filter asks for a query through the host prompt', async () => {
+    const seen = observed()
+    seen.answerPrompt = 'build'
+    await tuiPanel.setup(makeContext(seen))
+    await type(seen, 'filter')
+
+    expect(seen.prompts[0]?.title).toBe('Filter PTY sessions')
+    expect(prefsOf(seen).filter).toBe('build')
+  })
+
+  test('scope flips the harness filter, like the palette command does', async () => {
+    const seen = observed()
+    await tuiPanel.setup(makeContext(seen))
+    const before = prefsOf(seen).onlyThisHarness
+    await type(seen, 'scope')
+    expect(prefsOf(seen).onlyThisHarness).toBe(!before)
+  })
+
+  test('settings opens the page', async () => {
+    const seen = observed()
+    await tuiPanel.setup(makeContext(seen))
+    await type(seen, 'settings')
+
+    expect(seen.navigated).toEqual(['plugin'])
+  })
+
+  // The destructive word, and the only one that asks: a machine with nothing running has
+  // nothing to lose, so it rolls without a question.
+  test('restart rolls without a question when nothing is running', async () => {
+    const seen = observed()
+    await tuiPanel.setup(makeContext(seen))
+    await waitFor(() =>
+      panelStore(seen).status === 'starting…' ? undefined : panelStore(seen).status
+    )
+    await type(seen, 'restart')
+    await waitFor(() => (seen.daemonRolls > 0 ? true : undefined))
+
+    expect(seen.confirms).toHaveLength(0)
+    expect(seen.daemonRolls).toBe(1)
+  })
+
+  // A word that is not one opens the picker with the word in its title: a typo is exactly
+  // when a reader needs to see the words that exist.
+  test('an unknown word opens the picker and names the word', async () => {
+    const seen = observed()
+    await tuiPanel.setup(makeContext(seen))
+    await type(seen, 'sesson')
+
+    expect(seen.selects[0]?.title).toBe('No /pty command "sesson"')
+    expect(seen.opened).toEqual([])
+  })
+
+  test('a dismissed picker runs nothing', async () => {
+    const seen = observed()
+    await tuiPanel.setup(makeContext(seen))
+    await type(seen)
+    await type(seen, 'nope')
+
+    expect(seen.selects).toHaveLength(2)
+    expect(seen.opened).toEqual([])
+    expect(seen.navigated).toEqual([])
+    expect(seen.webOpens).toBe(0)
+  })
+
+  test('a picked word runs it', async () => {
+    const seen = observed()
+    seen.answerSelect = 'settings'
+    await tuiPanel.setup(makeContext(seen))
+    await type(seen, 'nope')
+
+    expect(seen.selects).toHaveLength(1)
+    expect(seen.navigated).toEqual(['plugin'])
   })
 })

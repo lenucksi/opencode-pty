@@ -4,39 +4,50 @@ import { countSessions } from '../web/shared/session-search.ts'
 import { createActions } from './actions.ts'
 import { openSendDialog } from './send-dialog.ts'
 import { debug } from './debug.ts'
-import { restartDaemonAction } from './daemon-action.ts'
+import { confirmRoll, type DaemonRollDeps } from './daemon-action.ts'
 import { noteDaemonPid } from './daemon-state.ts'
 import { listWithDaemonPid } from './daemon-status.ts'
 import { subscribeNotices } from './notices.ts'
-import { registerFilterCommand } from './filter-command.ts'
+import { openFilterPrompt, registerFilterCommand } from './filter-command.ts'
 import { createSettingsPage } from './settings-page.ts'
 import { firstLookBurst } from './first-look.ts'
 import { type PanelSession, resolveParentTitles } from './lib.ts'
 import {
   groupsForDisplay,
   initialPanelState,
+  isRunning,
   MAX_START_FAILURES,
   noteListSuccess,
   noteNoServer,
   noteStartError,
   noteUnreachable,
+  noteWebRoute,
   type PanelState,
   sessionCountForHeader,
   statusWhenUnavailable,
   visibleSessions,
 } from './panel-state.ts'
+import {
+  parseSubcommand,
+  PTY_OPTIONS,
+  type PtyWord,
+  pickerTitle,
+  subcommandWord,
+} from './pty-command.ts'
 import { type PanelView, sidebarFooterView, sidebarView } from './render.ts'
-import { isHealthy, listSessions } from './server.ts'
-import { createOriginFinder, projectKeys } from './origin.ts'
+import { isHealthy, listSessions, pairingRoute } from './server.ts'
+import { createOriginFinder, originFromRpcAnswer, projectKeys } from './origin.ts'
 import { createSessionPanelHost } from './session-panel-host.ts'
 import {
   fillMissingPrefs,
   initialSidebarPrefs,
   SIDEBAR_PREFS_KEY,
   setFilter,
+  type SidebarPrefs,
   toggleGroup,
   toggleHarnessScope,
 } from './sidebar-prefs.ts'
+import { openWebDialog, openWebPage, type WebDialogDeps } from './web-dialog.ts'
 import { PtyServerRpc } from '../v2/rpc.ts'
 
 /**
@@ -82,6 +93,20 @@ const POLL_MS = 2500
  * is the case that actually bites.
  */
 const PANEL_KEY = 'opencode-pty.sidebar.panel'
+
+/**
+ * Flip the harness scope.
+ *
+ * Exported because two commands run it - the palette entry and `/pty scope` - and the
+ * dispatch table exists so a subcommand cannot grow its own copy of what the palette does.
+ */
+export function toggleScopeHandler(deps: {
+  readonly update: (mutate: (draft: SidebarPrefs) => void) => void
+  readonly debug: (event: string, detail?: unknown) => void
+}): void {
+  deps.update((draft) => toggleHarnessScope(draft))
+  deps.debug('scope.toggle')
+}
 
 export default Plugin.define({
   id: 'opencode-pty',
@@ -189,14 +214,20 @@ export default Plugin.define({
         setPanel((draft) => noteNoServer(draft, mayStart))
         return
       }
-      const { sessions, pid } = await listWithDaemonPid({
-        client: context.client,
-        listSessions: () => listSessions(origin as string),
-        debug,
-      })
+      const [{ sessions, pid }, web] = await Promise.all([
+        listWithDaemonPid({
+          client: context.client,
+          listSessions: () => listSessions(origin as string),
+          debug,
+        }),
+        // Asked beside the list, not after it: the origin is resolved, and a second round
+        // trip would make the web line lag the rows by a whole poll for no reason.
+        pairingRoute(origin),
+      ])
       setPanel((draft) => {
         noteListSuccess(draft, origin as string, sessions)
         noteDaemonPid(draft, pid)
+        noteWebRoute(draft, web)
       })
     }
 
@@ -334,18 +365,141 @@ export default Plugin.define({
     }
 
     /**
-     * Roll the daemon, from the sidebar's footer.
+     * The roll's shared pieces.
      *
-     * The action itself lives in `daemon-action.ts`: it is the daemon's own
-     * business, and the wiring here only says where the pieces come from.
+     * One object rather than one per call site: the claim has to be the same claim the
+     * notice subscription recognises, and a second `DaemonRollDeps` would be a second
+     * claim - which shows as the reader being told about their own roll twice.
      */
-    const onRestartDaemon = restartDaemonAction({
+    const roll: DaemonRollDeps = {
       client: context.client,
       update: setPanel,
       claim,
       notify,
       debug,
+    }
+
+    /** How many sessions a roll would end, read at the moment the question is asked. */
+    const runningCount = (): number => panel.sessions.filter(isRunning).length
+
+    /**
+     * Ask before ending sessions, then roll - the one restart path.
+     *
+     * `daemon-action.ts` owns the question and the roll; this only says where the host's
+     * confirm comes from.
+     */
+    const confirmRestart = (): Promise<void> =>
+      confirmRoll({
+        ...roll,
+        running: runningCount(),
+        confirm: (prompt) => context.ui.dialog.confirm(prompt),
+      })
+
+    /** The server half opens the paired page and answers the origin; no token comes back. */
+    const openWeb = async (): Promise<string | null> => {
+      const answer = await context.client.rpc(PtyServerRpc).webOpen({})
+      const origin = (answer as { origin?: unknown } | null)?.origin
+      return typeof origin === 'string' ? origin : null
+    }
+
+    /**
+     * The dialog's inputs, and the reason `/pty web` shares them.
+     *
+     * A reader's click on the footer line and a typed `/pty web` are the same act, so they
+     * run the same function with the same inputs - a second copy would toast a second
+     * sentence for the same result.
+     */
+    const webDeps = (): WebDialogDeps => ({
+      route: panel.web,
+      rolling: panel.daemon.restarting,
+      running: runningCount(),
+      dialog: context.ui.dialog,
+      webOpen: openWeb,
+      roll,
+      debug,
     })
+
+    /** The footer's dialog, from either line. */
+    const openDialog = (): void => {
+      void openWebDialog(webDeps())
+    }
+
+    /**
+     * Show the web address without opening a browser.
+     *
+     * The origin only: the pairing URL carries the capability token, and this process is
+     * the one surface that must not hold it. A reader who wants the paired tab uses
+     * `/pty web`, which opens it from the half that owns the server.
+     */
+    const showWebUrl = async (): Promise<void> => {
+      let origin: string | null
+      try {
+        origin = originFromRpcAnswer(await context.client.rpc(PtyServerRpc).origin({}))
+      } catch (error) {
+        debug('web.url.failed', { error: String(error) })
+        origin = null
+      }
+      if (origin === null) {
+        notify('No PTY web server is running. /pty web starts one.', 'warning')
+        return
+      }
+      await context.ui.dialog.alert({
+        title: 'PTY web interface',
+        message: `${origin}\n\nThis address carries no token, so a browser tab opened at it shows the pairing screen. /pty web opens the paired page.`,
+      })
+    }
+
+    /**
+     * The dispatch table: one word, one action.
+     *
+     * Every entry is the SAME function its palette command runs, which is the point of one
+     * `/pty` - a subcommand that reimplemented an action would drift from the command that
+     * shares its name.
+     */
+    const subcommands: Record<PtyWord, () => void | Promise<void>> = {
+      sessions: () => sessionPanelHost.open(),
+      // The dialog's own open path, so the toast is the one the footer's click gives.
+      web: () => openWebPage(webDeps()),
+      url: showWebUrl,
+      filter: () =>
+        openFilterPrompt(context, {
+          current: () => prefs.filter,
+          set: (query) => setPrefs((draft) => setFilter(draft, query)),
+          debug,
+        }),
+      scope: () => toggleScopeHandler({ update: setPrefs, debug }),
+      settings: () => settingsPage.open(),
+      restart: confirmRestart,
+    }
+
+    /**
+     * Run what was typed after `/pty`, or show the picker.
+     *
+     * An unknown word opens the picker with the word in its title rather than doing
+     * nothing: the picker is the help, and a typed word that is not one is exactly when a
+     * reader needs to see the words that are.
+     */
+    const runPtyCommand = async (input?: string): Promise<void> => {
+      const { word } = parseSubcommand(input)
+      const named = subcommandWord(word)
+      if (named !== null) {
+        await subcommands[named]()
+        return
+      }
+      let choice: PtyWord | undefined
+      try {
+        choice = await context.ui.dialog.select<PtyWord>({
+          title: pickerTitle(word),
+          placeholder: 'Pick a command',
+          options: PTY_OPTIONS,
+        })
+      } catch (error) {
+        debug('pty.picker.failed', { error: String(error) })
+        return
+      }
+      if (choice === undefined) return
+      await subcommands[choice]()
+    }
 
     /**
      * The parent conversations' titles, for the group headings.
@@ -367,7 +521,8 @@ export default Plugin.define({
     })
 
     // A palette command, not a keybind: the host owns the short keys, and a
-    // collision here would be discovered only when somebody pressed it.
+    // collision here would be discovered only when somebody pressed it. No slash name:
+    // `/pty scope` is the way in, and the command keeps its id and palette entry.
     context.keymap.layer(() => ({
       mode: 'global',
       commands: [
@@ -378,10 +533,7 @@ export default Plugin.define({
             'Show or hide PTY sessions started by another harness (for example MCP) in this TUI.',
           group: 'opencode-pty',
           palette: true,
-          slash: { name: 'pty-scope' },
-          run: () => {
-            setPrefs((draft) => toggleHarnessScope(draft))
-          },
+          run: () => toggleScopeHandler({ update: setPrefs, debug }),
         },
       ],
     }))
@@ -393,12 +545,40 @@ export default Plugin.define({
      * the answers are the server's - so opening it never starts a server (`find(false)`),
      * it says so instead.
      */
-    createSettingsPage({
+    const settingsPage = createSettingsPage({
       context,
       findOrigin: () => originFinder.find(false),
       tones,
       debug,
-    }).register()
+    })
+    settingsPage.register()
+
+    // One command, seven words: `/pty` opens the picker, and the word after it runs one.
+    // The `arguments` flag keeps the line in the prompt and hands it to `run`, which is the
+    // only way a subcommand can be typed at all. The four old slash commands stay as
+    // aliases, so a muscle-memory `/pty-sessions` still resolves - to the picker, which is
+    // where a reader who typed an old name should land.
+    context.keymap.layer(() => ({
+      mode: 'global',
+      commands: [
+        {
+          id: 'opencode-pty.pty',
+          title: 'PTY',
+          description:
+            'Everything this plugin does, by word: sessions, web, url, filter, scope, settings, restart.',
+          group: 'opencode-pty',
+          palette: true,
+          slash: {
+            name: 'pty',
+            arguments: true,
+            aliases: ['pty-sessions', 'pty-filter', 'pty-settings', 'pty-scope'],
+          },
+          // `void`, not returned: the host drops a command's result, and a rejection that
+          // escaped here would be an unhandled one.
+          run: (input?: string) => void runPtyCommand(input),
+        },
+      ],
+    }))
 
     const view = (): PanelView => {
       const titles = parentTitles(panel.sessions)
@@ -432,7 +612,8 @@ export default Plugin.define({
         collapsedGroups: prefs.collapsedGroups,
         showFinished: prefs.showFinished,
         daemon: panel.daemon,
-        onRestartDaemon,
+        web: panel.web,
+        onOpenWeb: () => openDialog(),
         onToggle,
         onToggleArchive,
         onToggleGroup,

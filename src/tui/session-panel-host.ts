@@ -61,6 +61,8 @@ export interface SessionPanelHost {
   registerClose: () => void
   /** Open the panel on a given session (the sidebar's click path). */
   openWith: (session: PanelSession) => void
+  /** Open the panel on THIS conversation: the palette command and `/pty sessions`. */
+  open: () => void
 }
 
 /**
@@ -128,6 +130,8 @@ export function createSessionPanelHost(deps: SessionPanelHostDeps): SessionPanel
 
   const registerClose = (): void => registerSessionPanelCommands(context, panel, deps, state)
 
+  const open = (): void => openSessionPanel(context, deps, resetScope)
+
   const openWith = (session: PanelSession): void => {
     setState((draft) => {
       noteScopeChosen(draft, session.parentSessionId ?? null)
@@ -143,7 +147,7 @@ export function createSessionPanelHost(deps: SessionPanelHostDeps): SessionPanel
     void sync()
   }
 
-  return { sync, register, registerClose, openWith }
+  return { sync, register, registerClose, openWith, open }
 }
 
 /**
@@ -201,10 +205,31 @@ function claimSessionPanel(
 }
 
 /**
- * The command that opens the panel: a palette entry, a slash command, and no keybind.
+ * Open the panel, from the palette command and from `/pty sessions`.
+ *
+ * Exported so the two call sites share one body: the scope reset happens BEFORE the open, and
+ * a second copy that forgot it would leave the panel on whatever conversation a row click last
+ * scoped it to.
+ */
+export function openSessionPanel(
+  context: Plugin.Context,
+  deps: SessionPanelHostDeps,
+  /** Drops a scope a click set: opening from here means THIS conversation. */
+  resetScope: () => void
+): void {
+  resetScope()
+  context.ui.panel.open(SESSION_PANEL_NAME)
+  // Opening is a request to see the sessions, exactly like expanding the sidebar,
+  // so it is a trigger that may start the server.
+  void deps.refresh(true)
+}
+
+/**
+ * The command that opens the panel: a palette entry and no slash name.
  *
  * A keybind is deliberately NOT configured: any guess could collide with the host's
  * own. The command has an id, so it can be bound in the user's keymap config.
+ * The slash name went with `/pty sessions`, which is where a reader types now.
  */
 function registerSessionPanelCommand(
   context: Plugin.Context,
@@ -222,14 +247,7 @@ function registerSessionPanelCommand(
         description: 'The processes this conversation started, with one of them on screen.',
         group: 'opencode-pty',
         palette: true,
-        slash: { name: 'pty-sessions' },
-        run: () => {
-          resetScope()
-          context.ui.panel.open(SESSION_PANEL_NAME)
-          // Opening is a request to see the sessions, exactly like expanding the sidebar,
-          // so it is a trigger that may start the server.
-          void deps.refresh(true)
-        },
+        run: () => openSessionPanel(context, deps, resetScope),
       },
     ],
   }))

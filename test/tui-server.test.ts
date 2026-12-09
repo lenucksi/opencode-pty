@@ -13,6 +13,7 @@ import {
   findProjectOrigin,
   isHealthy,
   listSessions,
+  pairingRoute,
   readScreen,
 } from '../src/tui/server.ts'
 import { PTYServer } from '../src/web/server/server.ts'
@@ -136,6 +137,54 @@ describe('isHealthy', () => {
     } finally {
       decoy.stop(true)
     }
+  })
+})
+
+describe('pairingRoute', () => {
+  test('a current server serves the pairing document', async () => {
+    await startServer()
+    expect(await pairingRoute(origin())).toBe('pairing')
+  })
+
+  // An old daemon still answers /health - it just never grew the route. That is the case the
+  // footer calls "daemon too old", and it is a different fix from "no server".
+  test('a server that predates the route is absent, not unreachable', async () => {
+    const old = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch: (request) =>
+        new URL(request.url).pathname === '/health'
+          ? Response.json({ status: 'healthy', service: 'agentterm', timestamp: '' })
+          : new Response('not found', { status: 404 }),
+    })
+    try {
+      const where = `http://127.0.0.1:${old.port}`
+      expect(await isHealthy(where)).toBe(true)
+      expect(await pairingRoute(where)).toBe('absent')
+    } finally {
+      old.stop(true)
+    }
+  })
+
+  test('a pairing-shaped body that is not one is absent rather than trusted', async () => {
+    const wrong = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch: (request) =>
+        new URL(request.url).pathname === '/pairing'
+          ? Response.json({ service: 'something-else', pairing: 1, build: {} })
+          : new Response('not found', { status: 404 }),
+    })
+    try {
+      expect(await pairingRoute(`http://127.0.0.1:${wrong.port}`)).toBe('absent')
+    } finally {
+      wrong.stop(true)
+    }
+  })
+
+  test('nothing listening is unreachable', async () => {
+    await startServer()
+    expect(await pairingRoute(stopServer())).toBe('unreachable')
   })
 })
 
