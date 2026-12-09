@@ -16,6 +16,22 @@ export const SOCKET_SCAN_COMMAND = ['bunx', 'socket@1.1.180', 'ci'] as const
 const SOCKET_TIMEOUT_MS = 5 * 60_000
 const NETWORK_STEP_TIMEOUT_MS = 3 * 60_000
 
+/**
+ * Drop the product's own runtime configuration before any step runs.
+ *
+ * The gate is routinely started from inside an OpenCode session, where the
+ * plugin's options arrive as `PTY_*` variables. An inherited `PTY_WEB_PORT=4200`
+ * makes a suite that asserts "no port configured means an OS-assigned one" fail,
+ * and makes a test server bind the port the live daemon already holds. A test
+ * that cares about a variable sets it itself; inheriting one is never intended.
+ */
+export function stripProductEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  for (const name of Object.keys(env)) {
+    if (name.startsWith('PTY_')) delete env[name]
+  }
+  return env
+}
+
 interface StepResult {
   name: string
   status: 'PASS' | 'SKIP' | 'FAIL'
@@ -105,6 +121,7 @@ async function runSecretStep(name: string, command: string, args: string[]): Pro
 }
 
 export async function runLocalQualityGate(): Promise<number> {
+  stripProductEnvironment(process.env)
   const recorder = new StepRecorder()
   try {
     await recorder.run('Bun and security tools', async () => {

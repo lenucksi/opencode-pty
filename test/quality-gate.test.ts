@@ -17,7 +17,7 @@ import {
   registryPackagePath,
   validateBunToolchain,
 } from '../scripts/quality/dependencies.ts'
-import { SOCKET_SCAN_COMMAND } from '../scripts/quality/local-gate.ts'
+import { SOCKET_SCAN_COMMAND, stripProductEnvironment } from '../scripts/quality/local-gate.ts'
 
 function aislopReport(overrides: Partial<AislopReport> = {}): AislopReport {
   return {
@@ -45,6 +45,19 @@ function aislopReport(overrides: Partial<AislopReport> = {}): AislopReport {
 }
 
 describe('local quality gate helpers', () => {
+  test('drops the product environment an OpenCode session would pass in', () => {
+    const env = {
+      PATH: '/bin',
+      HOME: '/home/j',
+      PTY_WEB_PORT: '4200',
+      PTY_WEB_HOSTNAME: '127.0.0.1',
+      PTY_PERMISSION: '[]',
+      OTHER: 'kept',
+    }
+
+    expect(stripProductEnvironment(env)).toEqual({ PATH: '/bin', HOME: '/home/j', OTHER: 'kept' })
+  })
+
   test('compares semantic versions and enforces the Bun baseline', () => {
     // The floor is 1.4.4 because the gate now runs `bun check` (1.4.3+) and
     // `bun fmt` (1.4.4+): a machine below it cannot run the gate at all, so the
