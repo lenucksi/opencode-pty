@@ -335,3 +335,50 @@ describe('the stamp', () => {
     expect(tempRoots).toHaveLength(0)
   })
 })
+
+describe('the identity of the running process', () => {
+  const reader = join(import.meta.dir, '..', 'src', 'plugin', 'pty', 'read-build-info.ts')
+
+  it('keeps the build it was loaded with when a rebuild replaces the stamp', () => {
+    // The measured failure: a daemon that had been up for hours answered
+    // `/api/server` with the commit of a build that appeared in `dist/` after it
+    // started, because the stamp was read on the first request instead of when
+    // the process loaded the code. A long-running process must name its own
+    // build, not whatever is on disk now.
+    //
+    // A child process, because loading the module is the moment the identity is
+    // taken: this test process loaded it long before a test body could run.
+    const loaded = { version: '1.0.0', commit: 'aaaaaaa', dirty: false }
+    const rebuilt = { version: '999.0.0', commit: 'f00dc0d', dirty: false }
+
+    const previous = (() => {
+      try {
+        return readFileSync(BUILD_INFO_PATH, 'utf8')
+      } catch {
+        return null
+      }
+    })()
+    writeBuildInfo(loaded)
+
+    try {
+      // Import first (that is the load), then rewrite the stamp the way
+      // `bun run build:prod` does over a running server, then ask who it is.
+      const script = `
+        import { writeFileSync } from 'node:fs'
+        import { currentBuildInfo } from ${JSON.stringify(reader)}
+        writeFileSync(${JSON.stringify(BUILD_INFO_PATH)}, ${JSON.stringify(renderBuildInfo(rebuilt))})
+        process.stdout.write(JSON.stringify(currentBuildInfo()))
+      `
+      const child = spawnSync(process.execPath, ['-e', script], {
+        encoding: 'utf8',
+        timeout: 30_000,
+      })
+      if (child.status !== 0) throw new Error(`child failed: ${child.stderr}`)
+
+      expect(JSON.parse(child.stdout)).toEqual(loaded)
+    } finally {
+      if (previous === null) rmSync(BUILD_INFO_PATH, { force: true })
+      else writeFileSync(BUILD_INFO_PATH, previous)
+    }
+  })
+})

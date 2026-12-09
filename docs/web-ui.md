@@ -90,7 +90,9 @@ See [`security.md`](security.md) for the full trust boundary.
 Settings shows the version and the short Git commit of the build that is running,
 and one click copies it. The value is served by the server rather than baked into
 the page bundle, so a stale bundle sitting next to a freshly built server cannot
-report a commit that is not running. The same identity is on `GET /api/server`.
+report a commit that is not running. It is taken when the server process loads, so
+a rebuild over a server that is already up does not change what that process says
+about itself. The same identity is on `GET /api/server`.
 
 ### Documentation and licences
 

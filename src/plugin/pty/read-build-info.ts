@@ -110,24 +110,6 @@ function parsePackageVersion(raw: string): string | null {
   return null
 }
 
-let cached: BuildInfo | null = null
-
-/**
- * The build identity of the running server.
- *
- * Cached because the handler is on the path of every `/api/server` request and
- * the answer cannot change while the process lives.
- */
-export function currentBuildInfo(): BuildInfo {
-  cached ??= resolveBuildInfo()
-  return cached
-}
-
-/** Test seam: forces the next `currentBuildInfo` to re-read from disk. */
-export function resetBuildInfoCache(): void {
-  cached = null
-}
-
 function resolveBuildInfo(): BuildInfo {
   const here = dirname(fileURLToPath(import.meta.url))
   const stamped = findBuildInfo(here)
@@ -138,4 +120,28 @@ function resolveBuildInfo(): BuildInfo {
   // and reporting it is better than reporting nothing.
   const version = findPackageVersion(here)
   return { version, commit: null, dirty: false }
+}
+
+/**
+ * The identity this process was loaded with.
+ *
+ * Read once, when the module is first imported. That is process start for every
+ * process that serves it: `web/server/server.ts` imports the handler statically,
+ * and the daemon and the plugin both import the server at load.
+ *
+ * Read at load rather than per request because the answer is about *this*
+ * process. A daemon that has been up for hours must not claim a build that was
+ * written to `dist/` after it started: the code it is running is still the old
+ * one, so the new commit is a confident lie in a bug report.
+ */
+const loadedBuildInfo: BuildInfo = resolveBuildInfo()
+
+/**
+ * The build identity of the running server.
+ *
+ * A constant, not a lookup: the value cannot change while the process lives, and
+ * a rebuild over a running server must not move it.
+ */
+export function currentBuildInfo(): BuildInfo {
+  return loadedBuildInfo
 }
