@@ -33,6 +33,44 @@ function tuiStream(buffer: RingBuffer, updates: number, marker: string): void {
 }
 
 describe('screen checkpoint (I-frame)', () => {
+  // The state a render that was in flight at exit leaves behind: the frame is
+  // older than the retained window, and no further byte is coming to trigger a
+  // refresh. Replaying the retained bytes would paint a screen with a hole, so
+  // the frame is kept - and must keep saying that it is partial.
+  it('keeps a frame the window has slid past, and says it is partial', async () => {
+    const buffer = new RingBuffer(100)
+    const geometry = { cols: COLS, rows: ROWS, scrollback: 0 }
+    buffer.append('\x1b[2J\x1b[HLATE-FRAME\r\n')
+    const raw = buffer.readRaw()
+    const before = await renderScreen(raw, COLS, ROWS, raw.length, 0)
+    makeCheckpoint(before, buffer.bufferEnd, 'pty_stale')
+
+    // Past the window, but far below the 200 000-character refresh trigger.
+    buffer.append('x'.repeat(200))
+    await noteStream('pty_stale', buffer, geometry)
+
+    const input = checkpointInput('pty_stale', buffer, geometry)
+    expect(input.checkpointUsed).toBe(true)
+    expect(input.checkpoint?.ansi).toContain('LATE-FRAME')
+    expect(input.partial).toBe(true)
+    expect(input.truncatedChars).toBeGreaterThan(0)
+  })
+
+  // A frame built when the beginning was already gone cannot be complete, and
+  // its offset is past the window start - the case that used to report `false`.
+  it('marks a frame built from an already-truncated replay as partial', async () => {
+    const buffer = new RingBuffer(100)
+    const geometry = { cols: COLS, rows: ROWS, scrollback: 0 }
+    buffer.append('\x1b[2J\x1b[HHEAD-GONE\r\n')
+    buffer.append('y'.repeat(200))
+    await noteStream('pty_holed', buffer, geometry)
+
+    const input = checkpointInput('pty_holed', buffer, geometry)
+    expect(input.checkpointUsed).toBe(true)
+    expect(input.partial).toBe(true)
+    expect(input.truncatedChars).toBeGreaterThan(0)
+  })
+
   it('rebuilds the original frame from a checkpoint after truncation', async () => {
     const buffer = new RingBuffer(20_000)
     tuiStream(buffer, 100, 'HEADER-ONCE')

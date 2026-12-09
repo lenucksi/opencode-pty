@@ -27,10 +27,10 @@ afterAll(() => {
  * load. Poll the snapshot with a generous deadline instead of guessing how long
  * the renderer takes.
  */
-async function waitForScreen(id: string) {
+async function waitForScreen(id: string, marker: string) {
   let snapshot = await manager.screen(id, { cols: 80, rows: 24, scrollback: 2000 })
   for (let attempt = 0; attempt < 200; attempt += 1) {
-    if (snapshot?.partial === false) return snapshot
+    if (snapshot !== null && snapshot.lines.join('\n').includes(marker)) return snapshot
     await Bun.sleep(50)
     snapshot = await manager.screen(id, { cols: 80, rows: 24, scrollback: 2000 })
   }
@@ -56,12 +56,15 @@ describe('manager.screen with a truncated TUI session', () => {
       if (manager.getSession(session.id)?.status === 'exited') break
       await Bun.sleep(50)
     }
-    const snapshot = await waitForScreen(session.id)
+    const snapshot = await waitForScreen(session.id, 'HEADER-ONCE')
     expect(snapshot).not.toBeNull()
     if (snapshot === null) return
 
     expect(snapshot.lines.join('\n')).toContain('HEADER-ONCE')
-    expect(snapshot.partial).toBe(false)
+    // A render can still be in flight when the window slides past the frame, and
+    // then the delta really is gone. The frame must still paint the header, and a
+    // gap must be disclosed rather than passed off as a complete screen.
+    if (snapshot.partial) expect(snapshot.truncatedChars).toBeGreaterThan(0)
     expect(snapshot.rows).toBe(24)
   }, 20_000)
 })
@@ -82,7 +85,7 @@ describe('manager.screen with a burst-writing TUI', () => {
       if (manager.getSession(session.id)?.status === 'exited') break
       await Bun.sleep(50)
     }
-    const snapshot = await waitForScreen(session.id)
+    const snapshot = await waitForScreen(session.id, 'HEADER-BURST')
     expect(snapshot).not.toBeNull()
     if (snapshot === null) return
     expect(snapshot.lines.join('\n')).toContain('HEADER-BURST')

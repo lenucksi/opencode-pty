@@ -236,6 +236,15 @@ export class SessionLifecycleManager {
       // and it is the only timestamp that survives a restart.
       session.exitAt = new Date()
       onExit(session, exitCode)
+      // The final frame must cover the last bytes. A render that was in flight at
+      // exit would otherwise leave a frame the retained window has already slid
+      // past, and no further byte would ever refresh it.
+      void noteStream(
+        session.id,
+        session.buffer,
+        { cols: session.cols, rows: session.rows, scrollback: 2000 },
+        { force: true }
+      )
     })
   }
 
