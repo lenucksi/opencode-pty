@@ -49,72 +49,64 @@ extendedTest(
     // ghostty-web is canvas-only, so there is no DOM text layer to scrape.
     const bufferContent = await getTerminalBufferLines(page)
 
-    // === VISUAL VERIFICATION LOGGING ===
-
-    // Create normalized versions (remove \r for comparison)
+    // Normalize the same way for all three methods (remove \r, trim trailing blanks).
     const normalizeLines = (lines: string[]) =>
       lines.map((line) => line.replace(/\r/g, '').trimEnd())
     const serializeNormalized = normalizeLines(serializeStrippedContent)
-
     const plainNormalized = normalizeLines(plainApiContent)
+    const bufferNormalized = normalizeLines(bufferContent)
 
-    // Count $ signs in each method
-    const countDollarSigns = (lines: string[]) => lines.join('').split('$').length - 1
-    const bufferDollarCount = countDollarSigns(bufferContent)
-    const serializeDollarCount = countDollarSigns(serializeStrippedContent)
-    const serializeBunDollarCount = countDollarSigns(serializeStrippedContent)
-
-    const plainDollarCount = countDollarSigns(plainApiContent)
-
-    // Minimal diff logic (unused hasMismatch removed)
-    // Show $ count summary only if not all equal
-    const dollarCounts = [
-      bufferDollarCount,
-      serializeDollarCount,
-      serializeBunDollarCount,
-      plainDollarCount,
-    ]
-    if (!dollarCounts.every((v) => v === dollarCounts[0])) {
-      // console.log(
-      //   `DIFFERENCE: $ counts across methods: Buffer=${bufferDollarCount}, SerializeNPM=${serializeDollarCount}, SerializeBun=${serializeBunDollarCount}, Plain=${plainDollarCount}`
-      // )
-    }
     // === VALIDATION ASSERTIONS ===
 
-    // Basic content presence
-    const bufferJoined = bufferContent.join('\n')
-    expect(bufferJoined).toContain('Hello World')
+    // The echoed command is the unique marker: "Hello World" is also the output, but
+    // the command text occurs once. Locate it by content in every method, never by
+    // line index or prompt count - a prompt drawn one line later (or not at all) must
+    // not move anything.
+    const marker = 'echo "Hello World"'
+    const methods = [
+      ['SerializeAddon', serializeNormalized],
+      ['emulator buffer', bufferNormalized],
+      ['API plain text', plainNormalized],
+    ] as const
 
-    // $ sign count: a floor, not an exact number. How many prompts an interactive
-    // bash has drawn at snapshot time depends on whether it redrew after the output,
-    // and a test that pins "exactly 2" fails on that race rather than on a regression.
-    expect(serializeDollarCount).toBeGreaterThanOrEqual(1)
-    expect(plainDollarCount).toBeGreaterThanOrEqual(1)
-    // Informational only:
-    // console.log(`Buffer $ count = ${bufferDollarCount}`)
-    // console.log(`SerializeAddon $ count = ${serializeDollarCount}`)
+    // The transcript tail, independent of whether the shell has redrawn its prompt
+    // when the snapshot is taken: drop trailing prompt-only lines, then read the last
+    // two content lines as [echoed command, its output], anchored on the marker.
+    const tail = (lines: string[]): string[] => {
+      const content = lines.filter((line) => line !== '' && !/\$\s*$/.test(line))
+      const [echoed = '', output = ''] = content.slice(-2)
+      const at = echoed.indexOf(marker)
+      return [at < 0 ? '' : echoed.slice(at), output.trim()]
+    }
 
-    // Robust output comparison: canonical check is that SerializeAddon and plainApi have output and prompt
-    expect(serializeNormalized.some((line) => line.includes('Hello World'))).toBe(true)
-    expect(plainNormalized.some((line) => line.includes('Hello World'))).toBe(true)
-    // The other is debug-only (not required for pass/fail)
-    // expect(bufferNormalized.some((line) => line.includes('Hello World'))).toBe(true)
+    const tails: string[][] = []
+    for (const [method, lines] of methods) {
+      const at = lines.findIndex((line) => line.includes(marker))
+      expect(at, `${method}: the echoed command is missing`).toBeGreaterThanOrEqual(0)
+      // The marker line is the prompt plus the echoed command; the prompt prefix may
+      // legitimately repeat (the backend transcript can echo it twice), so only the
+      // end of the line is asserted.
+      expect(lines[at]?.trim(), `${method}: the echoed command follows a prompt`).toMatch(
+        /\$\s+echo "Hello World"$/
+      )
+      // The line after the echoed command is its output - relative to the marker, so
+      // an extra prompt line cannot shift it.
+      expect(lines[at + 1]?.trim(), `${method}: the line after the echoed command`).toBe(
+        'Hello World'
+      )
+      tails.push(tail(lines))
+    }
 
-    // Ensure at least one prompt appears in each normalized array (only require for stable methods)
-    expect(serializeNormalized.some((line) => /\$\s*$/.test(line))).toBe(true)
-    expect(plainNormalized.some((line) => /\$\s*$/.test(line))).toBe(true)
+    // All three extractions end at the same place: the echoed command, then its
+    // output. This is the property the spec exists for, and a prompt line that bash
+    // has or has not drawn yet cannot change it.
+    expect(tails[1]).toEqual(tails[0])
+    expect(tails[2]).toEqual(tails[0])
 
     // ANSI cleaning validation
     const serializeNpmJoined = serializeStrippedContent.join('\n')
     expect(serializeNpmJoined).not.toContain('\x1B[') // No ANSI codes in Serialize+NPM strip
     const serializeBunJoined = serializeStrippedContent.join('\n')
     expect(serializeBunJoined).not.toContain('\x1B[') // No ANSI codes in Serialize+Bun.stripANSI (merged)
-
-    // Length similarity between the two TRANSCRIPT sources (SerializeAddon and the
-    // backend buffer): they are the same stream, so they should line up almost
-    // exactly. The emulator buffer is the visible screen, a window onto that stream,
-    // and comparing its line count with a full transcript was the second half of the
-    // same flakiness - the screen can hold a line fewer whenever the shell wraps.
-    expect(Math.abs(plainApiContent.length - serializeStrippedContent.length)).toBeLessThan(2)
   }
 )

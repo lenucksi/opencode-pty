@@ -11,6 +11,7 @@ import { ptySpawn } from '../src/plugin/pty/tools/spawn.ts'
 import { removeOrigin, writeOrigin } from '../src/shared/runtime.ts'
 import tuiPanel from '../src/tui/index.ts'
 import type { PanelSession, ScreenContent } from '../src/tui/lib.ts'
+import { noteSessionPanelList, type SessionPanelState } from '../src/tui/session-panel-state.ts'
 import { PTYServer } from '../src/web/server/server.ts'
 
 /**
@@ -1644,81 +1645,92 @@ describe('the PTY sidebar panel', () => {
   // The claim being REGISTERED is not the claim working: a render callback that throws, or
   // reads the wrong field, is invisible until something renders it. So the panel is
   // rendered here, through the slot the host would call.
+  //
+  // The two rows are handed over through the panel's own list transition, not through two
+  // real processes. The frame is the subject here, and a fork, a process-wide archive entry
+  // and a 2.5s poll are not: their outcome is decided outside this case, so a failure had no
+  // single attributable cause - which is what made the intermittent failure so expensive.
+  // `the panel shows the sessions this conversation started` keeps the real spawn-to-list
+  // path covered without rendering.
   test('the panel claim renders, and a click in it selects a row', async () => {
-    const server = await PTYServer.createServer({ hostname: '127.0.0.1', directory: project })
-    try {
-      await spawnSession('one', 'sh', ['-c', 'sleep 30'])
-      await spawnSession('two', 'sh', ['-c', 'sleep 30'])
-      const seen = observed()
-      await tuiPanel.setup(makeContext(seen))
-      await waitForRow(seen, 'two', 'running')
+    const seen = observed()
+    await tuiPanel.setup(makeContext(seen))
 
-      const commands = seen.layers.flatMap((layer) => layer.commands ?? [])
-      const command = commands.find((entry) => entry.id === 'opencode-pty.session-panel')
-      if (!command?.run) throw new Error('the plugin registered no command for the panel')
-      command.run()
-      await waitFor(() => {
-        const stored = seen.stores.get('opencode-pty.session-panel') as
-          { sessions?: unknown[] } | undefined
-        return (stored?.sessions?.length ?? 0) >= 2 ? true : undefined
-      })
+    const stored = seen.stores.get('opencode-pty.session-panel') as unknown as
+      SessionPanelState | undefined
+    if (stored === undefined) throw new Error('the plugin never created its panel store')
+    const stamp = (minutes: number): string =>
+      new Date(Date.parse('2026-01-01T12:00:00Z') + minutes * 60_000).toISOString()
+    const mine = (id: string, title: string, at: string): PanelSession => ({
+      id,
+      title,
+      parentSessionId: 'test-parent-session',
+      status: 'running',
+      createdAt: at,
+    })
+    // In spawn order. The transition orders them by activity and selects the newest, so
+    // 'two' is what the identity line has to name - asserted below.
+    noteSessionPanelList(
+      stored,
+      [mine('pty_one', 'one', stamp(0)), mine('pty_two', 'two', stamp(1))],
+      'test-parent-session'
+    )
 
-      const setup = await renderSessionPanel(seen)
-      const frame = setup.captureCharFrame()
-      expect(frame).toContain('PTY')
-      expect(frame).toContain('2 sessions')
-      // The list is FOLDED by default, and that is what a frame shows: the fold row, not
-      // the session rows. Asserted about ROWS rather than about the title being absent from the
-      // frame, because the identity line above the console names the selected session - which is
-      // what that line is for, and asserted here so the two cannot drift apart.
-      expect(frame).toContain('(expand)')
-      expect(frame.split('\n').some((line) => line.includes('•'))).toBe(false)
-      expect(frame).toContain('two  ·  ')
-      // And it names the conversation that started it, which is how a reader learns whose process
-      // they are looking at.
-      expect(frame).toContain('started by test-parent-session')
+    const setup = await renderSessionPanel(seen)
+    const frame = setup.captureCharFrame()
+    expect(frame).toContain('PTY')
+    expect(frame).toContain('2 sessions')
+    // The list is FOLDED by default, and that is what a frame shows: the fold row, not
+    // the session rows. Asserted about ROWS rather than about the title being absent from the
+    // frame, because the identity line above the console names the selected session - which is
+    // what that line is for, and asserted here so the two cannot drift apart.
+    expect(frame).toContain('(expand)')
+    expect(frame.split('\n').some((line) => line.includes('•'))).toBe(false)
+    expect(frame).toContain('two  ·  ')
+    // And it names the conversation that started it, which is how a reader learns whose process
+    // they are looking at.
+    expect(frame).toContain('started by test-parent-session')
 
-      // The click goes to the fold's row, which it actually drew rather than a row
-      // position from a list that was on screen before the fold existed.
-      const foldY = setup
-        .captureCharFrame()
-        .split('\n')
-        .findIndex((line) => line.includes('expand'))
-      if (foldY < 0) throw new Error('no fold row on the frame')
-      await setup.mockMouse.click(4, foldY)
-      await setup.renderOnce()
-      const stored = seen.stores.get('opencode-pty.session-panel') as
-        { listExpanded?: boolean } | undefined
-      // Row 0 is the header, so row 1 is the first session. The click has to reach the
-      // panel's own handler and not just stop at the element - a claim that renders and
-      // ignores every click is still broken.
-      expect({ expanded: stored?.listExpanded }).toEqual({ expanded: true })
+    // The click goes to the fold's row, which it actually drew rather than a row
+    // position from a list that was on screen before the fold existed.
+    const foldY = setup
+      .captureCharFrame()
+      .split('\n')
+      .findIndex((line) => line.includes('expand'))
+    if (foldY < 0) throw new Error('no fold row on the frame')
+    await setup.mockMouse.click(4, foldY)
+    await setup.renderOnce()
+    // Row 0 is the header, so row 1 is the first session. The click has to reach the
+    // panel's own handler and not just stop at the element - a claim that renders and
+    // ignores every click is still broken.
+    expect({ expanded: stored.listExpanded }).toEqual({ expanded: true })
 
-      // The fullscreen key, checked HERE rather than in a test of its own, for a harness
-      // reason rather than a stylistic one: `toggleFullscreen` exists only on `PanelInput`,
-      // so proving the key drives it needs a rendered claim - and a second `testRender` in
-      // this file corrupts the next one's character frame. Both renders write to one shared
-      // terminal buffer, `TestRendererSetup` has no teardown that detaches from it, and
-      // `renderer.destroy()` does not either: the symptom was a header and a row on the same
-      // line, and an assertion on 'PTY' failing on text that was no longer contiguous. One
-      // render per test it is.
-      const fullscreen = commands.find(
-        (entry) => entry.id === 'opencode-pty.session-panel.fullscreen'
-      )
-      if (!fullscreen?.run) throw new Error('the plugin registered no fullscreen command')
-      const before = seen.fullscreenToggles
-      fullscreen.run()
-      expect({ toggledBy: seen.fullscreenToggles - before }).toEqual({ toggledBy: 1 })
+    // The fullscreen key, checked HERE rather than in a test of its own, for a harness
+    // reason rather than a stylistic one: `toggleFullscreen` exists only on `PanelInput`,
+    // so proving the key drives it needs a rendered claim - and a second `testRender` in
+    // this file corrupts the next one's character frame. Both renders write to one shared
+    // terminal buffer, `TestRendererSetup` has no teardown that detaches from it, and
+    // `renderer.destroy()` does not either: the symptom was a header and a row on the same
+    // line, and an assertion on 'PTY' failing on text that was no longer contiguous. One
+    // render per test it is.
+    const commands = seen.layers.flatMap((layer) => layer.commands ?? [])
+    const fullscreen = commands.find(
+      (entry) => entry.id === 'opencode-pty.session-panel.fullscreen'
+    )
+    if (!fullscreen?.run) throw new Error('the plugin registered no fullscreen command')
+    // The host only offers this key while its own panel is open, so say that here instead
+    // of starting a server to make it true.
+    seen.activePanel = { name: 'opencode-pty', sessionID: 'test-parent-session' }
+    const before = seen.fullscreenToggles
+    fullscreen.run()
+    expect({ toggledBy: seen.fullscreenToggles - before }).toEqual({ toggledBy: 1 })
 
-      // Deliberately NOT asserted here: that the claim hands the view the sidebar's fresh
-      // list rather than its own snapshot. Passing the stale one fails nothing a reader
-      // would notice - the two differ by at most one poll interval, and the only effect is
-      // a run timer that keeps counting for up to 2.5s after a process exits. The rule it
-      // serves is unit-tested in `selectedLive`; pinning the one line that passes it would
-      // need a timing test whose failure is a quarter of a second of drift.
-    } finally {
-      server[Symbol.dispose]()
-    }
+    // Deliberately NOT asserted here: that the claim hands the view the sidebar's fresh
+    // list rather than its own snapshot. Passing the stale one fails nothing a reader
+    // would notice - the two differ by at most one poll interval, and the only effect is
+    // a run timer that keeps counting for up to 2.5s after a process exits. The rule it
+    // serves is unit-tested in `selectedLive`; pinning the one line that passes it would
+    // need a timing test whose failure is a quarter of a second of drift.
   })
 
   // A screen that cannot be read must say so where the reader is looking. Left silent,
