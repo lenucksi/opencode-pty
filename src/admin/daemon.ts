@@ -10,10 +10,10 @@ import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { defaultSocketPath, socketAnswers, startDaemon } from '../client/daemon-start.ts'
+import { resolveSocketPath, socketAnswers, startDaemon } from '../client/daemon-start.ts'
 import { PtyClient } from '../client/pty-client.ts'
 import { sessionsRoot } from '../plugin/pty/state-paths.ts'
-import { inspectSockets } from './doctor.ts'
+import { inspectSockets, legacySocketPaths } from './doctor.ts'
 
 export type DaemonAction = 'status' | 'start' | 'stop' | 'restart' | 'restart-all'
 
@@ -48,6 +48,14 @@ function daemonBin(): string {
 
 function lockPathFor(socketPath: string): string {
   return join(dirname(socketPath), 'ptyd.lock')
+}
+
+/**
+ * The socket a command talks to: `--socket` when given, the machine's default
+ * otherwise. Both go through the resolver, so an explicit path is checked too.
+ */
+function socketPathFor(options: DaemonCommandOptions): string {
+  return resolveSocketPath({ explicit: options.socketPath }).path
 }
 
 async function infoFor(socketPath: string): Promise<DaemonInfo> {
@@ -134,7 +142,7 @@ async function startAt(
 }
 
 export async function daemonStatus(options: DaemonCommandOptions = {}): Promise<DaemonOutcome> {
-  const socketPath = options.socketPath ?? defaultSocketPath()
+  const socketPath = socketPathFor(options)
   const sockets =
     options.socketPath === undefined
       ? await inspectSockets(socketPath)
@@ -160,7 +168,7 @@ export async function daemonStatus(options: DaemonCommandOptions = {}): Promise<
 }
 
 export async function daemonStart(options: DaemonCommandOptions = {}): Promise<DaemonOutcome> {
-  const socketPath = options.socketPath ?? defaultSocketPath()
+  const socketPath = socketPathFor(options)
   const stateDir = options.stateDir ?? sessionsRoot()
   const timeoutMs = options.timeoutMs ?? 10_000
   if (await socketAnswers(socketPath)) {
@@ -182,7 +190,7 @@ export async function daemonStart(options: DaemonCommandOptions = {}): Promise<D
 }
 
 export async function daemonStop(options: DaemonCommandOptions = {}): Promise<DaemonOutcome> {
-  const socketPath = options.socketPath ?? defaultSocketPath()
+  const socketPath = socketPathFor(options)
   const timeoutMs = options.timeoutMs ?? 10_000
   if (!(await socketAnswers(socketPath))) {
     return { ok: true, message: `no daemon is running on ${socketPath}`, data: null }
@@ -199,7 +207,7 @@ export async function daemonStop(options: DaemonCommandOptions = {}): Promise<Da
 }
 
 export async function daemonRestart(options: DaemonCommandOptions = {}): Promise<DaemonOutcome> {
-  const socketPath = options.socketPath ?? defaultSocketPath()
+  const socketPath = socketPathFor(options)
   const timeoutMs = options.timeoutMs ?? 10_000
   const before = await infoFor(socketPath)
   if (!before.answering) {
@@ -220,7 +228,7 @@ export async function daemonRestart(options: DaemonCommandOptions = {}): Promise
 }
 
 export async function daemonRestartAll(options: DaemonCommandOptions = {}): Promise<DaemonOutcome> {
-  const socketPath = options.socketPath ?? defaultSocketPath()
+  const socketPath = socketPathFor(options)
   const timeoutMs = options.timeoutMs ?? 10_000
   const sockets =
     options.socketPath === undefined
@@ -230,18 +238,39 @@ export async function daemonRestartAll(options: DaemonCommandOptions = {}): Prom
   if (answering.length === 0) {
     return { ok: true, message: 'nothing to restart: no daemon is running', data: [] }
   }
-  const results: Array<{ socketPath: string; oldPid: number | null; newPid: number | null }> = []
+  const results: Array<{
+    socketPath: string
+    migratedTo?: string
+    oldPid: number | null
+    newPid: number | null
+  }> = []
   for (const socket of answering) {
     const before = await infoFor(socket.path)
     const stateDir = before.stateDir ?? sessionsRoot()
+    // A daemon on a pre-1.5 socket path is moved to the resolved one instead of
+    // being restarted where it is. Time-boxed: see `LEGACY_SOCKET_SHIM_UNTIL`.
+    const target =
+      socket.path !== socketPath && legacySocketPaths().includes(socket.path)
+        ? socketPath
+        : socket.path
     await stopAt(socket.path, timeoutMs)
-    const after = await startAt(socket.path, stateDir, timeoutMs)
-    results.push({ socketPath: socket.path, oldPid: before.pid, newPid: after.pid })
+    const after = await startAt(target, stateDir, timeoutMs)
+    results.push({
+      socketPath: socket.path,
+      ...(target === socket.path ? {} : { migratedTo: target }),
+      oldPid: before.pid,
+      newPid: after.pid,
+    })
   }
   return {
     ok: results.every((result) => result.newPid !== null),
     message: results
-      .map((result) => `${result.socketPath}: ${result.oldPid ?? '?'} -> ${result.newPid ?? '?'}`)
+      .map(
+        (result) =>
+          `${result.socketPath}: ${result.oldPid ?? '?'} -> ${
+            result.migratedTo === undefined ? '' : `migrated to ${result.migratedTo}, pid `
+          }${result.newPid ?? '?'}`
+      )
       .join('\n'),
     data: results,
   }

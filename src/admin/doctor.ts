@@ -2,9 +2,13 @@
  * Read-only diagnosis of the machine-side state: daemon sockets, pid files and
  * the published web-server origins.
  *
- * Nothing here changes anything. A record is a *hint* published by a server, and
- * every hint is checked before it is reported: a record left behind by a killed
- * process is not a live server, and a live server on the same port as another
+ * Nothing here changes anything - except that resolving the socket path creates the
+ * per-uid `/tmp` fallback directory on a machine with neither HOME nor an XDG
+ * variable, where no daemon could run without it.
+ *
+ * A record is a *hint* published by a server, and every hint is checked before it
+ * is reported: a record left behind by a killed process is not a live server, and a
+ * live server on the same port as another
  * instance is not a reason to adopt it. That distinction is the whole point of
  * `doctor` - an operator needs to know whether a duplicate is a second live
  * instance of this project, the stale corpse of the current daemon generation,
@@ -12,6 +16,7 @@
  */
 
 import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
 import {
@@ -231,9 +236,28 @@ export async function inspectOrigins(directory?: string): Promise<OriginStatus[]
 }
 
 /**
- * Every daemon socket worth reporting: the one asked about, plus every socket
- * file in the runtime directories. A stale socket left by an earlier daemon is
- * exactly the thing a single hardcoded path would miss.
+ * Where a daemon socket lived before the resolver moved it off a shared directory.
+ *
+ * The old default was `$XDG_RUNTIME_DIR` or the literal `/tmp` - machine-wide,
+ * so the ownership rule now refuses it. `TMPDIR` is included because a host that
+ * sets it had a second spelling of the same fallback.
+ *
+ * Time-boxed: detection here and the migration branch in `daemonRestartAll` are
+ * removed on `LEGACY_SOCKET_SHIM_UNTIL`. A machine whose daemon is still that old
+ * by then needs an operator, not a shim.
+ */
+export const LEGACY_SOCKET_SHIM_UNTIL = '2027-03-01'
+
+export function legacySocketPaths(env: Record<string, string | undefined> = process.env): string[] {
+  const roots = new Set(['/tmp', env.TMPDIR ?? tmpdir()])
+  return [...roots].map((root) => join(root, 'opencode-pty', 'ptyd.sock'))
+}
+
+/**
+ * Every daemon socket worth reporting: the one asked about, every socket file in
+ * the runtime directories, and a daemon still sitting on a legacy path. A stale
+ * socket left by an earlier daemon is exactly the thing a single hardcoded path
+ * would miss.
  */
 export function socketCandidates(socketPath: string): string[] {
   const paths = new Set<string>([socketPath])
@@ -247,6 +271,11 @@ export function socketCandidates(socketPath: string): string[] {
     for (const name of names) {
       if (name.endsWith('.sock')) paths.add(join(directory, name))
     }
+  }
+  // The legacy directory is named by neither the resolver nor `runtimeDir()` on a
+  // machine that has an XDG runtime directory, so its sockets are added by path.
+  for (const legacy of legacySocketPaths()) {
+    if (legacy !== socketPath && existsSync(legacy)) paths.add(legacy)
   }
   return [...paths].sort()
 }
@@ -396,6 +425,13 @@ export async function diagnose(
     if (socket.path !== socketPath && socket.exists && !socket.answering) {
       findings.push(`stale daemon socket ${socket.path}`)
     }
+  }
+  for (const legacy of legacySocketPaths()) {
+    if (legacy === socketPath) continue
+    if (!sockets.some((socket) => socket.path === legacy && socket.exists)) continue
+    findings.push(
+      `daemon socket ${legacy} is at a legacy location; "agentterm-admin daemon restart-all" migrates it to ${socketPath}`
+    )
   }
   for (const key of duplicates.projects) {
     const peers = live.filter((origin) => origin.key === key)

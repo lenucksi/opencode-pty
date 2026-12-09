@@ -38,6 +38,23 @@ one is refused. It never appears in a log, in `doctor` output, in a notice, in a
 error message, in an argv or in the owner record. For what the token does and does
 not protect against, see [`security.md`](security.md#daemon-handshake).
 
+### The socket can move off `/tmp`
+
+The socket path now comes from one resolver: `--socket`, `PTY_RUNTIME_DIR`,
+`$XDG_RUNTIME_DIR/opencode-pty`, `$XDG_STATE_HOME/opencode/opencode-pty/run`, and
+only without HOME or any XDG variable `/tmp/opencode-pty-<uid>`. A machine that has
+`XDG_RUNTIME_DIR` keeps the old path; one that never had it had its socket in the
+shared `/tmp`, which is no longer used.
+
+An old daemon is still on the old path. `agentterm-admin doctor` names it, and
+
+```bash
+agentterm-admin daemon restart-all
+```
+
+moves it to the resolved one. This migration is time-boxed and is removed on
+2027-03-01. See [`daemon.md`](daemon.md#legacy-tmp-sockets-time-boxed).
+
 ## 1.3.0 → 1.4.0
 
 ### The web API now requires a capability token

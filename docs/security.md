@@ -101,8 +101,11 @@ somewhere another account can reach.
 
 `agentterm-admin doctor` reports the socket path, mode and owner, and redacts the
 token from any origin record it prints (`src/admin/doctor.ts`, `src/admin/entry.ts`).
+It also names a daemon still serving the pre-1.5 `/tmp/opencode-pty` path, which
+`daemon restart-all` migrates to the resolved one (time-boxed, see
+[`daemon.md`](daemon.md#legacy-tmp-sockets-time-boxed)).
 
-Proven by `test/daemon-socket-permissions.test.ts`.
+Proven by `test/daemon-socket-permissions.test.ts` and `test/socket-path.test.ts`.
 
 ### Daemon handshake
 

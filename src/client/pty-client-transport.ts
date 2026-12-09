@@ -15,10 +15,10 @@ import {
   assertNotSymlink,
   daemonLogPath,
   daemonMissing,
-  defaultSocketPath,
   isProcessAlive,
   readDaemonToken,
   readPid,
+  resolveSocketPath,
   socketAnswers,
   socketIsYoung,
   startDaemon,
@@ -119,7 +119,10 @@ export class PtyClientTransport {
   private authWaiter: { resolve: () => void; reject: (error: Error) => void } | null = null
 
   constructor(options: PtyClientOptions = {}) {
-    this.socketPath = options.socketPath ?? defaultSocketPath()
+    // One resolver, including for an explicit path: a socket path too long for a
+    // Unix socket is refused here, naming where it came from, instead of failing
+    // in the bind.
+    this.socketPath = resolveSocketPath({ explicit: options.socketPath }).path
     this.pidFile = join(dirname(this.socketPath), 'ptyd.pid')
     this.lockFile = join(dirname(this.socketPath), 'ptyd.lock')
     this.stateDir = options.stateDir ?? sessionsRoot()

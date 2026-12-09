@@ -21,6 +21,7 @@ import {
   ensurePrivateDirectory,
   isProcessAlive,
   lockDownSocket,
+  resolveSocketPath,
   socketAnswers,
   socketIsYoung,
   writeDaemonToken,
@@ -152,17 +153,25 @@ function shutdown() {
 
 const { values } = parseArgs({
   options: {
-    socket: {
-      type: 'string',
-      default: join(process.env.XDG_RUNTIME_DIR ?? '/tmp', 'opencode-pty', 'ptyd.sock'),
-    },
+    // No default here: the resolver owns where a socket lives, and it names the
+    // variable that produced the path when it refuses one.
+    socket: { type: 'string' },
     'state-dir': { type: 'string', default: sessionsRoot() },
   },
   strict: false,
 })
 
-const socketPath = values.socket as string
 const stateDir = values['state-dir'] as string
+let socketPath: string
+try {
+  socketPath = resolveSocketPath({ explicit: values.socket as string | undefined }).path
+} catch (error) {
+  logPtyEvent(
+    'error',
+    `refusing a socket path: ${error instanceof Error ? error.message : String(error)}`
+  )
+  process.exit(1)
+}
 
 // The socket and its archive are local trust surfaces: every local account that can
 // reach the socket can speak the daemon protocol. The directories are tightened, and

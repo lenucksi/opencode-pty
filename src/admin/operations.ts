@@ -10,7 +10,7 @@
  * own output.
  */
 
-import { defaultSocketPath, socketAnswers } from '../client/daemon-start.ts'
+import { resolveSocketPath, socketAnswers } from '../client/daemon-start.ts'
 import { PtyClient } from '../client/pty-client.ts'
 import { sessionMatches } from '../web/shared/session-search.ts'
 import { sortSessionsByTime } from '../web/shared/session-meta.ts'
@@ -188,7 +188,7 @@ export async function runAdmin(client: PtyClient, request: AdminRequest): Promis
         }
       }
       case 'doctor': {
-        const socketPath = request.socketPath ?? defaultSocketPath()
+        const socketPath = resolveSocketPath({ explicit: request.socketPath }).path
         // The generation is only available from the daemon. Connect to an
         // ANSWERING socket - connect() on a silent one would start a daemon and
         // turn a report about the current state into a side effect.

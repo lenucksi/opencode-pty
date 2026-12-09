@@ -23,6 +23,8 @@ import {
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 
+import { type StateEnvironment, stateRoot } from '../plugin/pty/state-paths.ts'
+
 /** Signal 0: permission check plus liveness, without disturbing the process. */
 export function isProcessAlive(pid: number): boolean {
   try {
@@ -224,8 +226,77 @@ export async function socketAnswers(socketPath: string): Promise<boolean> {
 }
 
 /** The socket the daemon on this machine listens on. */
-export function defaultSocketPath(): string {
-  return join(process.env.XDG_RUNTIME_DIR ?? '/tmp', 'opencode-pty', 'ptyd.sock')
+export function defaultSocketPath(env: StateEnvironment = process.env): string {
+  return resolveSocketPath({ env }).path
+}
+
+/**
+ * The most bytes a Unix socket path can carry.
+ *
+ * `sockaddr_un.sun_path` is 108 bytes including the terminating NUL, so bind()
+ * accepts 107. A longer path fails in the syscall, which names neither the path
+ * nor the variable that built it - so it is refused here instead.
+ */
+export const MAX_SOCKET_PATH_BYTES = 107
+
+export interface SocketPath {
+  path: string
+  /** The flag or variable that produced the path; named in every error about it. */
+  source: string
+}
+
+/**
+ * Where this machine's daemon socket lives, from one order of precedence.
+ *
+ * `--socket`, `PTY_RUNTIME_DIR`, `$XDG_RUNTIME_DIR/opencode-pty`,
+ * `$XDG_STATE_HOME/opencode/opencode-pty/run`, and only when neither HOME nor an
+ * XDG variable exists `/tmp/opencode-pty-<uid>`. That last one is created at 0700
+ * here, by this resolver: SEC-05 refuses to serve a socket from a directory that
+ * is not 0700 and owned by this uid, so a bare `/tmp` socket path is an error by
+ * design, not a fallback.
+ *
+ * Daemon, client, admin and doctor all resolve through this function, which is
+ * what keeps them from disagreeing about which socket the daemon is on.
+ */
+export function resolveSocketPath(
+  options: { explicit?: string; env?: StateEnvironment } = {}
+): SocketPath {
+  const env = options.env ?? process.env
+  const resolved = chooseSocketPath(options.explicit, env)
+  const bytes = Buffer.byteLength(resolved.path)
+  if (bytes > MAX_SOCKET_PATH_BYTES) {
+    throw new Error(
+      `${resolved.source} produced a socket path of ${bytes} bytes, but a Unix socket path is limited to ${MAX_SOCKET_PATH_BYTES}: ${resolved.path}`
+    )
+  }
+  return resolved
+}
+
+function chooseSocketPath(explicit: string | undefined, env: StateEnvironment): SocketPath {
+  if (explicit) return { path: explicit, source: '--socket' }
+  if (env.PTY_RUNTIME_DIR) {
+    // The directory itself, as `runtimeDir()` reads it: this is the opencode-pty
+    // directory a caller redirected, not a parent of one.
+    return { path: join(env.PTY_RUNTIME_DIR, 'ptyd.sock'), source: 'PTY_RUNTIME_DIR' }
+  }
+  if (env.XDG_RUNTIME_DIR) {
+    return {
+      path: join(env.XDG_RUNTIME_DIR, 'opencode-pty', 'ptyd.sock'),
+      source: 'XDG_RUNTIME_DIR',
+    }
+  }
+  if (env.XDG_STATE_HOME || env.HOME) {
+    return {
+      path: join(stateRoot(env), 'run', 'ptyd.sock'),
+      source: env.XDG_STATE_HOME ? 'XDG_STATE_HOME' : 'HOME',
+    }
+  }
+  // No HOME and no XDG at all. The only directory left is /tmp, which belongs to
+  // root and is shared: this uses a per-uid directory inside it and creates it
+  // 0700 itself, so `ensurePrivateDirectory` finds a directory it can own.
+  const directory = join('/tmp', `opencode-pty-${currentUid() ?? 'unknown'}`)
+  ensurePrivateDirectory(directory)
+  return { path: join(directory, 'ptyd.sock'), source: 'the per-uid /tmp fallback' }
 }
 
 /**
@@ -236,7 +307,15 @@ export function defaultSocketPath(): string {
  * IS one - and a restart must not start what is not there.
  */
 export function sharedDaemonPid(): number | null {
-  return readPid(join(dirname(defaultSocketPath()), 'ptyd.pid'))
+  try {
+    return readPid(join(dirname(defaultSocketPath()), 'ptyd.pid'))
+  } catch {
+    // A socket path that cannot even be resolved (too long, or a variable that
+    // names one) has no daemon behind it. Answers about "is one running" must not
+    // throw where the honest answer is "no"; a caller that wants to *connect* still
+    // gets the resolution error from `defaultSocketPath()` itself.
+    return null
+  }
 }
 
 /**

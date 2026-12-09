@@ -128,13 +128,24 @@ always did.
 
 ## Socket location
 
-Default: `$XDG_RUNTIME_DIR/opencode-pty/ptyd.sock`, and
-`/tmp/opencode-pty/ptyd.sock` when `XDG_RUNTIME_DIR` is unset.
+One resolver (`resolveSocketPath`) decides it, in this order:
 
-`PTY_RUNTIME_DIR` moves the directory the server publishes its **origin record**
-in; it does not move the daemon socket in this release (the socket path is
-derived from `XDG_RUNTIME_DIR` alone). To talk to a daemon on another socket,
-pass `--socket PATH` to `agentterm-admin`.
+1. `--socket PATH` (from `agentterm-admin` or a direct daemon start),
+2. `$PTY_RUNTIME_DIR/ptyd.sock`,
+3. `$XDG_RUNTIME_DIR/opencode-pty/ptyd.sock`,
+4. `$XDG_STATE_HOME/opencode/opencode-pty/run/ptyd.sock` (or, without
+   `XDG_STATE_HOME`, `~/.local/state/opencode/opencode-pty/run/ptyd.sock`),
+5. only when neither `HOME` nor any XDG variable exists:
+   `/tmp/opencode-pty-<uid>/ptyd.sock`, a per-user directory the resolver creates
+   at `0700` itself.
+
+The daemon, the client, `agentterm-admin` and `doctor` all resolve through it, so
+they cannot disagree about which socket the daemon is on. A path longer than 107
+bytes is refused before anything binds, with the path and the variable that
+produced it in the message.
+
+`PTY_RUNTIME_DIR` is the opencode-pty directory itself, the same directory that
+holds the per-project origin records; it moves the socket with them.
 
 The socket sits in a directory created or corrected to `0700`, owned by this user,
 and the socket file itself is chmod'ed to `0600` (`ensurePrivateDirectory`,
@@ -142,6 +153,19 @@ and the socket file itself is chmod'ed to `0600` (`ensurePrivateDirectory`,
 followed. The daemon's capability token lives beside it as `ptyd.token`, also
 `0600`. `agentterm-admin doctor` reports the socket's mode and owner and redacts
 the token. See [`security.md`](security.md).
+
+### Legacy `/tmp` sockets (time-boxed)
+
+A daemon from before 1.5 could be serving `/tmp/opencode-pty/ptyd.sock` (or the
+same path under `$TMPDIR`). `doctor` names such a socket, and
+
+```bash
+agentterm-admin daemon restart-all
+```
+
+stops that daemon and starts the replacement on the resolved path. This shim is
+removed on **2027-03-01** (`LEGACY_SOCKET_SHIM_UNTIL` in `src/admin/doctor.ts`);
+after that a daemon that old has to be stopped by hand.
 
 ## State directory
 

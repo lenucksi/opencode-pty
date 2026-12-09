@@ -11,7 +11,9 @@
  */
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+
+import { resolveSocketPath } from '../../src/client/daemon-start.ts'
 import type { Transcript } from './events.ts'
 import { isPtyToolName } from './pty-calls.ts'
 
@@ -25,16 +27,18 @@ export interface DaemonPaths {
 /**
  * Resolve the daemon's paths from the same environment the plugin sees.
  *
- * Mirrors `PtyClient` and `sessionsRoot()` rather than importing them: a test that
- * derives the path through the code under test cannot notice that both sides moved
- * together and are now wrong.
+ * The socket comes from the resolver itself, not from a copy of it: a test that
+ * derives the path its own way cannot notice when the resolver moves and both
+ * sides are now looking at a path no daemon uses. The archive stays mirrored from
+ * `sessionsRoot()`, because that is a second decision (the archive) and the
+ * harness asserts on it.
  */
 export function daemonPaths(env: Record<string, string | undefined>): DaemonPaths {
-  const runtime = env.XDG_RUNTIME_DIR ?? '/tmp'
+  const socket = resolveSocketPath({ env }).path
   const stateHome = env.XDG_STATE_HOME ?? env.HOME?.concat('/.local/state') ?? '/tmp'
   return {
-    socket: join(runtime, 'opencode-pty', 'ptyd.sock'),
-    pidFile: join(runtime, 'opencode-pty', 'ptyd.pid'),
+    socket,
+    pidFile: join(dirname(socket), 'ptyd.pid'),
     stateDir: env.OPENCODE_PTY_STATE_DIR ?? join(stateHome, 'opencode', 'opencode-pty', 'sessions'),
   }
 }
