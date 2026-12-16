@@ -153,7 +153,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@opencode-ai/plugin": "1.19.6",
     "@opencode-ai/sdk": "1.19.6",
-    "@opencode/plugin": "2.4.5",
+    "@opencode/plugin": "2.5.1",
     "bun-pty": "^0.6.2",
     "ghostty-web": "github:anomalyco/ghostty-web#6e24d040458ddd7aae81572fe2901deec32f9fe7",
     "open": "^11.0.4",
