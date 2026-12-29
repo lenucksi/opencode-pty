@@ -2,7 +2,6 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended", ":semanticCommits", ":configMigration"],
   "forkProcessing": "enabled",
-  "schedule": ["every 2 day"],
   "minimumReleaseAge": "1 day",
   "timezone": "Etc/UTC",
   "labels": ["dependencies"],
@@ -12,7 +11,7 @@
   "branchConcurrentLimit": 10,
   "lockFileMaintenance": {
     "enabled": true,
-    "schedule": ["every 2 day"]
+    "schedule": ["at any time"]
   },
   "packageRules": [
     {
