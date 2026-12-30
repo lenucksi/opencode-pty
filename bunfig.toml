@@ -1,3 +1,7 @@
+[install]
+# 1 day, as in renovate.json. Protects against a hijacked release.
+minimumReleaseAge = 86400
+
 [test]
 # Gate the suite on per-file line coverage. Function coverage is intentionally
 # not gated: Bun counts implicit class constructors as uncalled functions, which

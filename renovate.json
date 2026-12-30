@@ -10,8 +10,11 @@
   "prHourlyLimit": 3,
   "branchConcurrentLimit": 10,
   "lockFileMaintenance": {
+    "description": "A lock file has no release date, so Renovate would wait forever. bunfig.toml makes bun wait instead.",
     "enabled": true,
-    "schedule": ["at any time"]
+    "schedule": ["at any time"],
+    "minimumReleaseAge": null,
+    "automerge": true
   },
   "packageRules": [
     {
